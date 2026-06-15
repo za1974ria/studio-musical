@@ -14,7 +14,8 @@ from pathlib import Path
 from typing import Optional
 
 from . import HONEST_LABEL
-from . import chef, dispatcher, ingenieur, pupitre, regisseur, technicien
+from . import chef, dispatcher, expressivite, ingenieur, pupitre, regisseur, technicien
+from .expressivite import ProfilExpressif
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUTPUT = REPO_ROOT / "output"
@@ -24,8 +25,13 @@ def render(
     score_path: str | Path,
     basename: Optional[str] = None,
     out_dir: str | Path = DEFAULT_OUTPUT,
+    profil_expressif: Optional[ProfilExpressif] = None,
 ) -> dict:
     """Rend une partition instrumentale en master + stems deterministes.
+
+    Si `profil_expressif` est None -> rendu mecanique litteral IDENTIQUE a l'existant
+    (retrocompat totale). Si un ProfilExpressif est fourni -> les notes sont
+    humanisees (seedees, reproductibles) AVANT le dispatch/rendu, jamais sur l'audio.
 
     Retourne un dict honnete. Leve RuntimeError/ValueError en cas de blocage reel.
     """
@@ -41,6 +47,11 @@ def render(
 
     # 2. Parse + validation.
     partition = regisseur.parse(score_path)
+
+    # 2bis. Humanisation OPT-IN (seedee, deterministe), AVANT le dispatch.
+    #       profil None -> aucune modification -> rendu mecanique inchange.
+    if profil_expressif is not None:
+        expressivite.humaniser_partition(partition.midi, profil_expressif)
 
     # 3. Dispatch en pistes mono-instrument.
     pistes = dispatcher.split(partition)
