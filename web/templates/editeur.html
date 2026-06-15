@@ -28,7 +28,7 @@
         cliquez le clavier&nbsp;· les notes se posent sur la portée&nbsp;· le studio les joue
       </p>
       <p class="editeur__perimetre">
-        une seule voix · toutes des noires · pas d'accords — les durées et voix multiples viendront ensuite
+        une seule voix · durées variées + silences · pas d'accords — la polyphonie viendra ensuite (Brique 3)
       </p>
     </header>
 
@@ -38,6 +38,25 @@
       <div id="portee" class="portee" aria-label="portée musicale"></div>
       <p id="portee-erreur" class="atelier__erreur" hidden></p>
       <p id="sequence-texte" class="sequence-texte">aucune note — cliquez le clavier ci-dessous.</p>
+    </section>
+
+    <!-- ═══════════════ PALETTE DE DURÉES (Brique 2) ═══════════════ -->
+    <section class="editeur-bloc">
+      <h2 class="section-titre">la durée</h2>
+      <div class="palette" role="group" aria-label="durée de la prochaine note">
+        <div id="durees" class="palette__durees">
+          <button type="button" class="duree" data-base="ronde">ronde <span class="duree__ql">4</span></button>
+          <button type="button" class="duree" data-base="blanche">blanche <span class="duree__ql">2</span></button>
+          <button type="button" class="duree duree--active" data-base="noire">noire <span class="duree__ql">1</span></button>
+          <button type="button" class="duree" data-base="croche">croche <span class="duree__ql">½</span></button>
+          <button type="button" class="duree" data-base="double">double <span class="duree__ql">¼</span></button>
+        </div>
+        <div class="palette__options">
+          <button id="btn-pointee" type="button" class="bouton-discret" aria-pressed="false">pointée&nbsp;·</button>
+          <button id="btn-silence" type="button" class="bouton-discret">♪ insérer un silence</button>
+          <span id="duree-active" class="duree-active">durée active : noire</span>
+        </div>
+      </div>
     </section>
 
     <!-- ═══════════════ CLAVIER PIANO CLIQUABLE (C4–B5) ═══════════════ -->

@@ -1,7 +1,8 @@
-/* editeur.js — mini-éditeur monophonique (Brique 1).
+/* editeur.js — mini-éditeur monophonique à DURÉES VARIÉES + silences (Brique 2).
  *
- * Clavier piano cliquable (C4–B5) -> séquence de notes -> portée VexFlow
- * (self-hostée) -> POST /api/editeur/composer -> lecteur audio réel.
+ * Palette de durées + toggle pointée + bouton silence -> chaque clic clavier pose
+ * un élément {note, duree}. La portée VexFlow (self-hostée) affiche la BONNE
+ * figure rythmique (durées + silences). POST /api/editeur/composer -> audio réel.
  *
  * HONNÊTETÉ : aucune génération simulée. L'indicateur reflète les phases réelles
  * de la chaîne ; une erreur backend est affichée telle quelle (jamais masquée).
@@ -9,8 +10,24 @@
 (() => {
   "use strict";
 
-  // Séquence de notes saisies (ex. ["C4", "E4", "G4"]). Une seule voix, noires.
+  // Vocabulaire FERMÉ des durées — DOIT correspondre à DUREES côté backend.
+  // vf = code VexFlow ; ql = quarterLength ; dot = note pointée ; dotBase = base
+  // pointable (les variantes pointées valides sont blanche./noire./croche.).
+  const FIGURES = {
+    "ronde":    { vf: "w",  ql: 4.0 },
+    "blanche":  { vf: "h",  ql: 2.0,  dotBase: "blanche." },
+    "blanche.": { vf: "h",  ql: 3.0,  dot: true },
+    "noire":    { vf: "q",  ql: 1.0,  dotBase: "noire." },
+    "noire.":   { vf: "q",  ql: 1.5,  dot: true },
+    "croche":   { vf: "8",  ql: 0.5,  dotBase: "croche." },
+    "croche.":  { vf: "8",  ql: 0.75, dot: true },
+    "double":   { vf: "16", ql: 0.25 },
+  };
+
+  // Séquence d'éléments {note, duree} ; note = "C4"… ou "rest" (silence).
   const sequence = [];
+  let dureeBase = "noire"; // base sélectionnée dans la palette
+  let pointee = false;     // toggle pointée
 
   const $ = (id) => document.getElementById(id);
   const porteeDiv = $("portee");
@@ -21,9 +38,20 @@
   const progres = $("editeur-progres");
   const resultat = $("editeur-resultat");
 
+  // Durée effective = base (+ « . » si pointée applicable). ronde/double ne sont
+  // PAS pointables (pas de variante dans le vocabulaire) -> pointée ignorée.
+  function dureeActive() {
+    const base = FIGURES[dureeBase];
+    if (pointee && base.dotBase) return base.dotBase;
+    return dureeBase;
+  }
+
+  function pointeApplicable() {
+    return !!FIGURES[dureeBase].dotBase;
+  }
+
   // ── Clavier : 2 octaves C4–B5 ───────────────────────────────────────────────
   const BLANCHES = ["C", "D", "E", "F", "G", "A", "B"];
-  // Dièse posé APRÈS la blanche nommée (clé) ; null = pas de dièse (E, B).
   const DIESE_APRES = { C: "C#", D: "D#", F: "F#", G: "G#", A: "A#" };
 
   function construireClavier() {
@@ -62,7 +90,12 @@
   }
 
   function ajouter(note) {
-    sequence.push(note);
+    sequence.push({ note, duree: dureeActive() });
+    rafraichir();
+  }
+
+  function ajouterSilence() {
+    sequence.push({ note: "rest", duree: dureeActive() });
     rafraichir();
   }
 
@@ -76,23 +109,47 @@
     rafraichir();
   }
 
+  // ── Palette de durées ───────────────────────────────────────────────────────
+  function majPalette() {
+    for (const b of document.querySelectorAll(".duree")) {
+      b.classList.toggle("duree--active", b.dataset.base === dureeBase);
+    }
+    const btnP = $("btn-pointee");
+    btnP.classList.toggle("bouton-discret--actif", pointee && pointeApplicable());
+    btnP.setAttribute("aria-pressed", String(pointee && pointeApplicable()));
+    btnP.disabled = !pointeApplicable();
+    $("duree-active").textContent = `durée active : ${dureeActive()}`;
+  }
+
   function rafraichir() {
-    sequenceTexte.textContent = sequence.length
-      ? `${sequence.length} note${sequence.length > 1 ? "s" : ""} : ${sequence.join("  ")}`
-      : "aucune note — cliquez le clavier ci-dessous.";
+    const n = sequence.length;
+    if (n === 0) {
+      sequenceTexte.textContent = "aucun élément — choisissez une durée puis cliquez le clavier.";
+    } else {
+      const apercu = sequence
+        .map((el) => (el.note === "rest" ? `⌿${el.duree}` : `${el.note}/${el.duree}`))
+        .join("  ");
+      sequenceTexte.textContent = `${n} élément${n > 1 ? "s" : ""} : ${apercu}`;
+    }
+    majPalette();
     dessinerPortee();
   }
 
   // ── Portée VexFlow (self-hostée) ────────────────────────────────────────────
-  function noteVersStaveNote(VF, note) {
-    // "C4" -> {key:"c/4"} ; "F#3" -> "f#/3" + altération ; "Bb5" -> "bb/5" + bémol.
-    const m = /^([A-G])(#|b)?([2-6])$/.exec(note);
-    const lettre = m[1].toLowerCase();
-    const alt = m[2] || "";
-    const octave = m[3];
-    const key = `${lettre}${alt}/${octave}`;
-    const sn = new VF.StaveNote({ keys: [key], duration: "q", clef: "treble" });
-    if (alt) sn.addModifier(new VF.Accidental(alt), 0);
+  function elementVersStaveNote(VF, el) {
+    const fig = FIGURES[el.duree];
+    const codeDot = fig.dot ? "d" : "";
+    if (el.note === "rest") {
+      const sn = new VF.StaveNote({ keys: ["b/4"], duration: `${fig.vf}${codeDot}r` });
+      if (fig.dot) VF.Dot.buildAndAttach([sn], { all: true });
+      sn.setStyle({ fillStyle: "#b8b0a0", strokeStyle: "#b8b0a0" });
+      return sn;
+    }
+    const m = /^([A-G])(#|b)?([2-6])$/.exec(el.note);
+    const key = `${m[1].toLowerCase()}${m[2] || ""}/${m[3]}`;
+    const sn = new VF.StaveNote({ keys: [key], duration: `${fig.vf}${codeDot}`, clef: "treble" });
+    if (m[2]) sn.addModifier(new VF.Accidental(m[2]), 0);
+    if (fig.dot) VF.Dot.buildAndAttach([sn], { all: true });
     sn.setStyle({ fillStyle: "#ece6d8", strokeStyle: "#ece6d8" });
     return sn;
   }
@@ -130,10 +187,12 @@
       if (idx === 0) stave.addTimeSignature("4/4");
       stave.setContext(ctx).draw();
       if (rangee.length === 0) return;
-      const notes = rangee.map((n) => noteVersStaveNote(VF, n));
-      const voix = new VF.Voice({ num_beats: rangee.length, beat_value: 4 }).setMode(
-        VF.Voice.Mode.SOFT
-      );
+      const notes = rangee.map((el) => elementVersStaveNote(VF, el));
+      const totalQl = rangee.reduce((s, el) => s + FIGURES[el.duree].ql, 0);
+      const voix = new VF.Voice({
+        num_beats: Math.max(1, Math.ceil(totalQl)),
+        beat_value: 4,
+      }).setMode(VF.Voice.Mode.SOFT);
       voix.addTickables(notes);
       new VF.Formatter().joinVoices([voix]).format([voix], largeur - 110);
       voix.draw(ctx, stave);
@@ -155,8 +214,16 @@
 
   function detailErreur(data, status) {
     const d = data && data.detail;
-    if (d && typeof d === "object" && Array.isArray(d.notes_refusees)) {
-      return `${d.message} Refusées : ${d.notes_refusees.join(", ")}`;
+    if (d && typeof d === "object") {
+      if (Array.isArray(d.elements_refuses)) {
+        const liste = d.elements_refuses
+          .map((e) => `${e.note}/${e.duree}`)
+          .join(", ");
+        return `${d.message} Refusés : ${liste}`;
+      }
+      if (Array.isArray(d.notes_refusees)) {
+        return `${d.message} Refusées : ${d.notes_refusees.join(", ")}`;
+      }
     }
     if (typeof d === "string") return d;
     return `Erreur serveur (HTTP ${status}).`;
@@ -168,7 +235,7 @@
     resultat.hidden = true;
 
     if (sequence.length === 0) {
-      afficherErreur("Mélodie vide — cliquez au moins une note avant de jouer.");
+      afficherErreur("Mélodie vide — posez au moins une note avant de jouer.");
       return;
     }
     const nom = ($("editeur-nom").value || "").trim();
@@ -179,13 +246,14 @@
       const rep = await fetch("/api/editeur/composer", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        // Format Brique 2 : liste d'objets {note, duree}.
         body: JSON.stringify({ notes: sequence, nom }),
       });
       let data = null;
       try {
         data = await rep.json();
       } catch (_) {
-        /* corps non-JSON : on le signalera via le status */
+        /* corps non-JSON : signalé via le status */
       }
       if (!rep.ok) {
         afficherErreur(detailErreur(data, rep.status));
@@ -205,12 +273,11 @@
     const liens = $("resultat-liens");
     const lecteur = $("lecteur");
 
-    const duree = data.duree_s != null ? `${data.duree_s} s` : "durée inconnue";
+    const duree = data.duree_s != null ? `${data.duree_s} s` : "durée inconnue";
     resume.textContent =
-      `« ${data.nom} » — ${data.n_notes} notes, ${duree}. ` +
-      `Vous entendez exactement les notes cliquées (version brute).`;
+      `« ${data.nom} » — ${data.n_notes} éléments, ${duree}. ` +
+      `Vous entendez exactement le rythme posé (version brute).`;
 
-    // Lecteur audio RÉEL servi par la route existante /api/audio/{nom}.
     lecteur.src = `/api/audio/${encodeURIComponent(data.master_nom)}`;
     lecteur.hidden = false;
 
@@ -241,10 +308,23 @@
   // ── Démarrage ───────────────────────────────────────────────────────────────
   window.addEventListener("DOMContentLoaded", () => {
     construireClavier();
-    rafraichir();
+
+    for (const b of document.querySelectorAll(".duree")) {
+      b.addEventListener("click", () => {
+        dureeBase = b.dataset.base;
+        rafraichir();
+      });
+    }
+    $("btn-pointee").addEventListener("click", () => {
+      pointee = !pointee;
+      rafraichir();
+    });
+    $("btn-silence").addEventListener("click", ajouterSilence);
     $("btn-effacer-derniere").addEventListener("click", effacerDerniere);
     $("btn-tout-effacer").addEventListener("click", toutEffacer);
     $("form-editeur").addEventListener("submit", jouerAuStudio);
     window.addEventListener("resize", dessinerPortee);
+
+    rafraichir();
   });
 })();

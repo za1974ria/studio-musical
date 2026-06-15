@@ -48,6 +48,67 @@
   color: var(--ivoire-doux);
 }
 
+/* ── Palette de durées (Brique 2) ────────────────────────────────────────── */
+.palette {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+.palette__durees {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.duree {
+  font-family: var(--sans);
+  font-size: 0.82rem;
+  letter-spacing: 0.03em;
+  color: var(--ivoire-doux);
+  background: var(--carte);
+  border: 1px solid var(--bord-or);
+  border-radius: 7px;
+  padding: 0.5rem 0.85rem;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+.duree:hover {
+  color: var(--ivoire);
+  border-color: var(--bord-or-vif);
+  background: var(--carte-haute);
+}
+.duree--active {
+  color: var(--nuit-basse);
+  background: var(--or);
+  border-color: var(--or-clair);
+  font-weight: 500;
+}
+.duree__ql {
+  opacity: 0.7;
+  font-size: 0.72rem;
+  margin-left: 0.25rem;
+}
+.palette__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+.bouton-discret--actif {
+  color: var(--nuit-basse);
+  background: var(--or);
+  border-color: var(--or-clair);
+}
+.bouton-discret:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.duree-active {
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  color: var(--or-clair);
+  margin-left: auto;
+}
+
 /* ── Clavier piano ───────────────────────────────────────────────────────── */
 .clavier {
   display: flex;

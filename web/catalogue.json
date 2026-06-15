@@ -1,8 +1,8 @@
 [
   {
-    "nom": "verif_chef_quatre_interprete",
+    "nom": "verif_retro_interprete",
     "intention": "partition importée (MuseScore)",
-    "date_iso": "2026-06-15T11:44:39",
+    "date_iso": "2026-06-15T13:06:22",
     "ensemble": "Acoustic Grand Piano",
     "signature": null,
     "rythme": null,
@@ -11,64 +11,130 @@
     "grille": [
       "C"
     ],
-    "duree_s": 4.71,
-    "sha256_compose": "daf48bb9700b47829cc92ee0ce1d86274fe97a7ac477f59df0d56a543586cbf1",
-    "sha256_interprete": "f885bff0b0db39cc07470b392026d3fd036c9b72927b6794cb3a303e98a8664e",
+    "duree_s": 3.51,
+    "sha256_compose": "c43ddf9b4fadf29cfeb4e76840fa3aba6edf155a49666a3d4836fd9a4bb85ed8",
+    "sha256_interprete": "f621678515e7aff22b605ed9ad71db0da6450a1078bdd2993932b27874abac03",
     "a_pdf": true,
     "chemins": {
-      "master": "/home/studio/studio-musical/output/verif_chef_quatre_interprete_master.wav",
-      "pdf": "/home/studio/studio-musical/output/verif_chef_quatre_interprete_partition.pdf",
-      "metadata": "/home/studio/studio-musical/output/verif_chef_quatre_interprete_metadata.json",
-      "midi_interprete": "/home/studio/studio-musical/input/verif_chef_quatre_interprete.mid",
-      "midi_compose": "/home/studio/studio-musical/input/verif_chef_quatre.mid"
+      "master": "/home/studio/studio-musical/output/verif_retro_interprete_master.wav",
+      "pdf": "/home/studio/studio-musical/output/verif_retro_interprete_partition.pdf",
+      "metadata": "/home/studio/studio-musical/output/verif_retro_interprete_metadata.json",
+      "midi_interprete": "/home/studio/studio-musical/input/verif_retro_interprete.mid",
+      "midi_compose": "/home/studio/studio-musical/input/verif_retro.mid"
     }
   },
   {
-    "nom": "verif_chef_quatre_corrige",
+    "nom": "verif_retro_corrige",
     "intention": null,
-    "date_iso": "2026-06-15T11:44:37",
+    "date_iso": "2026-06-15T13:06:20",
     "ensemble": null,
     "signature": null,
     "rythme": null,
     "mode": null,
     "tonalite": null,
     "grille": null,
-    "duree_s": 5.2,
+    "duree_s": 4.0,
     "sha256_compose": null,
-    "sha256_interprete": "4ff20185d97fd63f96c59900a9f2e8583ad71505357cab2140f80c5d312cf07d",
+    "sha256_interprete": "c1f18cae582f6a1babdb9b5c23b6c1238771fc2f557c99b1c080c23ebbde2d13",
     "a_pdf": true,
     "chemins": {
-      "master": "/home/studio/studio-musical/output/verif_chef_quatre_corrige_master.wav",
-      "pdf": "/home/studio/studio-musical/output/verif_chef_quatre_corrige_partition.pdf",
-      "metadata": "/home/studio/studio-musical/output/verif_chef_quatre_corrige_metadata.json",
-      "midi_interprete": "/home/studio/studio-musical/input/verif_chef_quatre_corrige.mid"
+      "master": "/home/studio/studio-musical/output/verif_retro_corrige_master.wav",
+      "pdf": "/home/studio/studio-musical/output/verif_retro_corrige_partition.pdf",
+      "metadata": "/home/studio/studio-musical/output/verif_retro_corrige_metadata.json",
+      "midi_interprete": "/home/studio/studio-musical/input/verif_retro_corrige.mid"
     }
   },
   {
-    "nom": "verif_chef_quatre",
+    "nom": "verif_retro",
     "intention": null,
-    "date_iso": "2026-06-15T11:44:34",
+    "date_iso": "2026-06-15T13:06:18",
     "ensemble": null,
     "signature": null,
     "rythme": null,
     "mode": null,
     "tonalite": null,
     "grille": null,
-    "duree_s": 5.2,
+    "duree_s": 4.0,
     "sha256_compose": null,
-    "sha256_interprete": "daf48bb9700b47829cc92ee0ce1d86274fe97a7ac477f59df0d56a543586cbf1",
+    "sha256_interprete": "c43ddf9b4fadf29cfeb4e76840fa3aba6edf155a49666a3d4836fd9a4bb85ed8",
     "a_pdf": true,
     "chemins": {
-      "master": "/home/studio/studio-musical/output/verif_chef_quatre_master.wav",
-      "pdf": "/home/studio/studio-musical/output/verif_chef_quatre_partition.pdf",
-      "metadata": "/home/studio/studio-musical/output/verif_chef_quatre_metadata.json",
-      "midi_interprete": "/home/studio/studio-musical/input/verif_chef_quatre.mid"
+      "master": "/home/studio/studio-musical/output/verif_retro_master.wav",
+      "pdf": "/home/studio/studio-musical/output/verif_retro_partition.pdf",
+      "metadata": "/home/studio/studio-musical/output/verif_retro_metadata.json",
+      "midi_interprete": "/home/studio/studio-musical/input/verif_retro.mid"
+    }
+  },
+  {
+    "nom": "verif_armada_interprete",
+    "intention": "partition importée (MuseScore)",
+    "date_iso": "2026-06-15T12:59:47",
+    "ensemble": "Acoustic Grand Piano",
+    "signature": null,
+    "rythme": null,
+    "mode": null,
+    "tonalite": null,
+    "grille": [
+      "C",
+      "Em"
+    ],
+    "duree_s": 5.83,
+    "sha256_compose": "752059e57cd42950ae15747653f42b5a3cd7ba40767a8ad1f5382ac5b1747b40",
+    "sha256_interprete": "bdea26d32b28ef3c3a34a8a4cbd045f15f5e7f7f632263243cab0ad2e201659c",
+    "a_pdf": true,
+    "chemins": {
+      "master": "/home/studio/studio-musical/output/verif_armada_interprete_master.wav",
+      "pdf": "/home/studio/studio-musical/output/verif_armada_interprete_partition.pdf",
+      "metadata": "/home/studio/studio-musical/output/verif_armada_interprete_metadata.json",
+      "midi_interprete": "/home/studio/studio-musical/input/verif_armada_interprete.mid"
+    }
+  },
+  {
+    "nom": "verif_armada_corrige",
+    "intention": "mélodie clavier (4 éléments) — éditeur",
+    "date_iso": "2026-06-15T12:59:45",
+    "ensemble": null,
+    "signature": null,
+    "rythme": null,
+    "mode": null,
+    "tonalite": null,
+    "grille": null,
+    "duree_s": 6.25,
+    "sha256_compose": null,
+    "sha256_interprete": "ea29489bb555714ee6fb44caefb9e558d8a4073ee840186f954cddbec899df2b",
+    "a_pdf": true,
+    "chemins": {
+      "master": "/home/studio/studio-musical/output/verif_armada_corrige_master.wav",
+      "pdf": "/home/studio/studio-musical/output/verif_armada_corrige_partition.pdf",
+      "metadata": "/home/studio/studio-musical/output/verif_armada_corrige_metadata.json",
+      "midi_interprete": "/home/studio/studio-musical/input/verif_armada_corrige.mid"
+    }
+  },
+  {
+    "nom": "verif_armada",
+    "intention": "mélodie clavier (4 éléments) — éditeur",
+    "date_iso": "2026-06-15T12:59:43",
+    "ensemble": null,
+    "signature": null,
+    "rythme": null,
+    "mode": null,
+    "tonalite": null,
+    "grille": null,
+    "duree_s": 6.25,
+    "sha256_compose": null,
+    "sha256_interprete": "752059e57cd42950ae15747653f42b5a3cd7ba40767a8ad1f5382ac5b1747b40",
+    "a_pdf": true,
+    "chemins": {
+      "master": "/home/studio/studio-musical/output/verif_armada_master.wav",
+      "pdf": "/home/studio/studio-musical/output/verif_armada_partition.pdf",
+      "metadata": "/home/studio/studio-musical/output/verif_armada_metadata.json",
+      "midi_interprete": "/home/studio/studio-musical/input/verif_armada.mid"
     }
   },
   {
     "nom": "test_web_tendre_interprete",
     "intention": "tendre et lumineux",
-    "date_iso": "2026-06-15T11:44:31",
+    "date_iso": "2026-06-15T12:59:39",
     "ensemble": "quatuor à cordes",
     "signature": "4/4",
     "rythme": null,
@@ -98,7 +164,7 @@
   {
     "nom": "test_import_mxl_interprete",
     "intention": "partition importée (MuseScore)",
-    "date_iso": "2026-06-15T11:44:03",
+    "date_iso": "2026-06-15T12:59:11",
     "ensemble": "Acoustic Grand Piano",
     "signature": null,
     "rythme": null,
@@ -122,7 +188,7 @@
   {
     "nom": "test_import_mxl_corrige",
     "intention": "partition importée (MuseScore)",
-    "date_iso": "2026-06-15T11:44:01",
+    "date_iso": "2026-06-15T12:59:09",
     "ensemble": null,
     "signature": null,
     "rythme": null,
@@ -143,7 +209,7 @@
   {
     "nom": "test_import_mxl",
     "intention": "partition importée (MuseScore)",
-    "date_iso": "2026-06-15T11:43:59",
+    "date_iso": "2026-06-15T12:59:07",
     "ensemble": null,
     "signature": null,
     "rythme": null,
@@ -152,7 +218,7 @@
     "grille": null,
     "duree_s": 6.8,
     "sha256_compose": null,
-    "sha256_interprete": "cb8cf805a63a0ad76322b0cfce85c771eb22f5e114a28c93f1487486fc7b0a1f",
+    "sha256_interprete": "24bed8245248069613882652cb673719209a8a66f98f9300b4f30d66b4545faa",
     "a_pdf": true,
     "chemins": {
       "master": "/home/studio/studio-musical/output/test_import_mxl_master.wav",
@@ -164,7 +230,7 @@
   {
     "nom": "test_import_api_interprete",
     "intention": "partition importée (MuseScore)",
-    "date_iso": "2026-06-15T11:43:50",
+    "date_iso": "2026-06-15T12:58:58",
     "ensemble": "Acoustic Grand Piano",
     "signature": null,
     "rythme": null,
@@ -188,7 +254,7 @@
   {
     "nom": "test_import_api_corrige",
     "intention": "partition importée (MuseScore)",
-    "date_iso": "2026-06-15T11:43:48",
+    "date_iso": "2026-06-15T12:58:56",
     "ensemble": null,
     "signature": null,
     "rythme": null,
@@ -209,7 +275,7 @@
   {
     "nom": "test_import_api",
     "intention": "partition importée (MuseScore)",
-    "date_iso": "2026-06-15T11:43:46",
+    "date_iso": "2026-06-15T12:58:54",
     "ensemble": null,
     "signature": null,
     "rythme": null,
@@ -230,7 +296,7 @@
   {
     "nom": "test_import_fournie_interprete",
     "intention": "partition importée (MuseScore)",
-    "date_iso": "2026-06-15T11:43:44",
+    "date_iso": "2026-06-15T12:58:52",
     "ensemble": "Acoustic Grand Piano",
     "signature": null,
     "rythme": null,
@@ -254,7 +320,7 @@
   {
     "nom": "test_import_fournie_corrige",
     "intention": null,
-    "date_iso": "2026-06-15T11:43:42",
+    "date_iso": "2026-06-15T12:58:50",
     "ensemble": null,
     "signature": null,
     "rythme": null,
@@ -275,7 +341,7 @@
   {
     "nom": "test_import_fournie",
     "intention": null,
-    "date_iso": "2026-06-15T11:43:40",
+    "date_iso": "2026-06-15T12:58:48",
     "ensemble": null,
     "signature": null,
     "rythme": null,
@@ -296,7 +362,7 @@
   {
     "nom": "test_import_deduite_interprete",
     "intention": "partition importée (MuseScore)",
-    "date_iso": "2026-06-15T11:43:38",
+    "date_iso": "2026-06-15T12:58:46",
     "ensemble": "Acoustic Grand Piano",
     "signature": null,
     "rythme": null,
@@ -320,7 +386,7 @@
   {
     "nom": "test_import_deduite_corrige",
     "intention": null,
-    "date_iso": "2026-06-15T11:43:36",
+    "date_iso": "2026-06-15T12:58:44",
     "ensemble": null,
     "signature": null,
     "rythme": null,
@@ -341,7 +407,7 @@
   {
     "nom": "test_import_deduite",
     "intention": null,
-    "date_iso": "2026-06-15T11:43:34",
+    "date_iso": "2026-06-15T12:58:42",
     "ensemble": null,
     "signature": null,
     "rythme": null,
@@ -362,7 +428,7 @@
   {
     "nom": "test_import_unit_interprete",
     "intention": "partition importée (MuseScore)",
-    "date_iso": "2026-06-15T11:43:32",
+    "date_iso": "2026-06-15T12:58:40",
     "ensemble": "Acoustic Grand Piano",
     "signature": null,
     "rythme": null,
@@ -386,7 +452,7 @@
   {
     "nom": "test_import_unit_corrige",
     "intention": null,
-    "date_iso": "2026-06-15T11:43:30",
+    "date_iso": "2026-06-15T12:58:38",
     "ensemble": null,
     "signature": null,
     "rythme": null,
@@ -407,7 +473,7 @@
   {
     "nom": "test_import_unit",
     "intention": null,
-    "date_iso": "2026-06-15T11:43:27",
+    "date_iso": "2026-06-15T12:58:36",
     "ensemble": null,
     "signature": null,
     "rythme": null,
@@ -426,9 +492,139 @@
     }
   },
   {
+    "nom": "test_editeur_rythme_e2e_interprete",
+    "intention": "partition importée (MuseScore)",
+    "date_iso": "2026-06-15T12:58:21",
+    "ensemble": "Acoustic Grand Piano",
+    "signature": null,
+    "rythme": null,
+    "mode": null,
+    "tonalite": null,
+    "grille": [
+      "C"
+    ],
+    "duree_s": 4.78,
+    "sha256_compose": "5c40ce1c64d96fd98967a63028d7d739829b5e01f47193d602e4eeeea9b87602",
+    "sha256_interprete": "a1feb81a8cfa3c94f3e5a36d61efbd2a34bda8c0c796506e228b88be45cfeb90",
+    "a_pdf": true,
+    "chemins": {
+      "master": "/home/studio/studio-musical/output/test_editeur_rythme_e2e_interprete_master.wav",
+      "pdf": "/home/studio/studio-musical/output/test_editeur_rythme_e2e_interprete_partition.pdf",
+      "metadata": "/home/studio/studio-musical/output/test_editeur_rythme_e2e_interprete_metadata.json",
+      "midi_interprete": "/home/studio/studio-musical/input/test_editeur_rythme_e2e_interprete.mid"
+    }
+  },
+  {
+    "nom": "test_editeur_rythme_e2e_corrige",
+    "intention": "mélodie clavier (4 éléments) — éditeur",
+    "date_iso": "2026-06-15T12:58:18",
+    "ensemble": null,
+    "signature": null,
+    "rythme": null,
+    "mode": null,
+    "tonalite": null,
+    "grille": null,
+    "duree_s": 5.2,
+    "sha256_compose": null,
+    "sha256_interprete": "1efbc5891042ca69005c842b2ecf9406abbbf0d4353057ada838639a47c4c188",
+    "a_pdf": true,
+    "chemins": {
+      "master": "/home/studio/studio-musical/output/test_editeur_rythme_e2e_corrige_master.wav",
+      "pdf": "/home/studio/studio-musical/output/test_editeur_rythme_e2e_corrige_partition.pdf",
+      "metadata": "/home/studio/studio-musical/output/test_editeur_rythme_e2e_corrige_metadata.json",
+      "midi_interprete": "/home/studio/studio-musical/input/test_editeur_rythme_e2e_corrige.mid"
+    }
+  },
+  {
+    "nom": "test_editeur_rythme_e2e",
+    "intention": "mélodie clavier (4 éléments) — éditeur",
+    "date_iso": "2026-06-15T12:58:16",
+    "ensemble": null,
+    "signature": null,
+    "rythme": null,
+    "mode": null,
+    "tonalite": null,
+    "grille": null,
+    "duree_s": 5.2,
+    "sha256_compose": null,
+    "sha256_interprete": "5c40ce1c64d96fd98967a63028d7d739829b5e01f47193d602e4eeeea9b87602",
+    "a_pdf": true,
+    "chemins": {
+      "master": "/home/studio/studio-musical/output/test_editeur_rythme_e2e_master.wav",
+      "pdf": "/home/studio/studio-musical/output/test_editeur_rythme_e2e_partition.pdf",
+      "metadata": "/home/studio/studio-musical/output/test_editeur_rythme_e2e_metadata.json",
+      "midi_interprete": "/home/studio/studio-musical/input/test_editeur_rythme_e2e.mid"
+    }
+  },
+  {
+    "nom": "test_editeur_retrocompat_interprete",
+    "intention": "partition importée (MuseScore)",
+    "date_iso": "2026-06-15T12:58:14",
+    "ensemble": "Acoustic Grand Piano",
+    "signature": null,
+    "rythme": null,
+    "mode": null,
+    "tonalite": null,
+    "grille": [
+      "C"
+    ],
+    "duree_s": 3.51,
+    "sha256_compose": "c43ddf9b4fadf29cfeb4e76840fa3aba6edf155a49666a3d4836fd9a4bb85ed8",
+    "sha256_interprete": "f621678515e7aff22b605ed9ad71db0da6450a1078bdd2993932b27874abac03",
+    "a_pdf": true,
+    "chemins": {
+      "master": "/home/studio/studio-musical/output/test_editeur_retrocompat_interprete_master.wav",
+      "pdf": "/home/studio/studio-musical/output/test_editeur_retrocompat_interprete_partition.pdf",
+      "metadata": "/home/studio/studio-musical/output/test_editeur_retrocompat_interprete_metadata.json",
+      "midi_interprete": "/home/studio/studio-musical/input/test_editeur_retrocompat_interprete.mid"
+    }
+  },
+  {
+    "nom": "test_editeur_retrocompat_corrige",
+    "intention": "mélodie clavier (2 éléments) — éditeur",
+    "date_iso": "2026-06-15T12:58:12",
+    "ensemble": null,
+    "signature": null,
+    "rythme": null,
+    "mode": null,
+    "tonalite": null,
+    "grille": null,
+    "duree_s": 4.0,
+    "sha256_compose": null,
+    "sha256_interprete": "c1f18cae582f6a1babdb9b5c23b6c1238771fc2f557c99b1c080c23ebbde2d13",
+    "a_pdf": true,
+    "chemins": {
+      "master": "/home/studio/studio-musical/output/test_editeur_retrocompat_corrige_master.wav",
+      "pdf": "/home/studio/studio-musical/output/test_editeur_retrocompat_corrige_partition.pdf",
+      "metadata": "/home/studio/studio-musical/output/test_editeur_retrocompat_corrige_metadata.json",
+      "midi_interprete": "/home/studio/studio-musical/input/test_editeur_retrocompat_corrige.mid"
+    }
+  },
+  {
+    "nom": "test_editeur_retrocompat",
+    "intention": "mélodie clavier (2 éléments) — éditeur",
+    "date_iso": "2026-06-15T12:58:10",
+    "ensemble": null,
+    "signature": null,
+    "rythme": null,
+    "mode": null,
+    "tonalite": null,
+    "grille": null,
+    "duree_s": 4.0,
+    "sha256_compose": null,
+    "sha256_interprete": "c43ddf9b4fadf29cfeb4e76840fa3aba6edf155a49666a3d4836fd9a4bb85ed8",
+    "a_pdf": true,
+    "chemins": {
+      "master": "/home/studio/studio-musical/output/test_editeur_retrocompat_master.wav",
+      "pdf": "/home/studio/studio-musical/output/test_editeur_retrocompat_partition.pdf",
+      "metadata": "/home/studio/studio-musical/output/test_editeur_retrocompat_metadata.json",
+      "midi_interprete": "/home/studio/studio-musical/input/test_editeur_retrocompat.mid"
+    }
+  },
+  {
     "nom": "test_editeur_e2e_interprete",
     "intention": "partition importée (MuseScore)",
-    "date_iso": "2026-06-15T11:43:12",
+    "date_iso": "2026-06-15T12:58:08",
     "ensemble": "Acoustic Grand Piano",
     "signature": null,
     "rythme": null,
@@ -451,7 +647,7 @@
   {
     "nom": "test_editeur_e2e_corrige",
     "intention": "mélodie clavier (4 notes) — éditeur",
-    "date_iso": "2026-06-15T11:43:10",
+    "date_iso": "2026-06-15T12:58:06",
     "ensemble": null,
     "signature": null,
     "rythme": null,
@@ -472,7 +668,7 @@
   {
     "nom": "test_editeur_e2e",
     "intention": "mélodie clavier (4 notes) — éditeur",
-    "date_iso": "2026-06-15T11:43:08",
+    "date_iso": "2026-06-15T12:58:04",
     "ensemble": null,
     "signature": null,
     "rythme": null,
@@ -488,6 +684,71 @@
       "pdf": "/home/studio/studio-musical/output/test_editeur_e2e_partition.pdf",
       "metadata": "/home/studio/studio-musical/output/test_editeur_e2e_metadata.json",
       "midi_interprete": "/home/studio/studio-musical/input/test_editeur_e2e.mid"
+    }
+  },
+  {
+    "nom": "verif_chef_quatre_interprete",
+    "intention": "partition importée (MuseScore)",
+    "date_iso": "2026-06-15T11:44:39",
+    "ensemble": "Acoustic Grand Piano",
+    "signature": null,
+    "rythme": null,
+    "mode": null,
+    "tonalite": null,
+    "grille": [
+      "C"
+    ],
+    "duree_s": 4.71,
+    "sha256_compose": "daf48bb9700b47829cc92ee0ce1d86274fe97a7ac477f59df0d56a543586cbf1",
+    "sha256_interprete": "f885bff0b0db39cc07470b392026d3fd036c9b72927b6794cb3a303e98a8664e",
+    "a_pdf": true,
+    "chemins": {
+      "master": "/home/studio/studio-musical/output/verif_chef_quatre_interprete_master.wav",
+      "pdf": "/home/studio/studio-musical/output/verif_chef_quatre_interprete_partition.pdf",
+      "metadata": "/home/studio/studio-musical/output/verif_chef_quatre_interprete_metadata.json",
+      "midi_interprete": "/home/studio/studio-musical/input/verif_chef_quatre_interprete.mid"
+    }
+  },
+  {
+    "nom": "verif_chef_quatre_corrige",
+    "intention": "mélodie clavier (4 notes) — éditeur",
+    "date_iso": "2026-06-15T11:44:37",
+    "ensemble": null,
+    "signature": null,
+    "rythme": null,
+    "mode": null,
+    "tonalite": null,
+    "grille": null,
+    "duree_s": 5.2,
+    "sha256_compose": null,
+    "sha256_interprete": "4ff20185d97fd63f96c59900a9f2e8583ad71505357cab2140f80c5d312cf07d",
+    "a_pdf": true,
+    "chemins": {
+      "master": "/home/studio/studio-musical/output/verif_chef_quatre_corrige_master.wav",
+      "pdf": "/home/studio/studio-musical/output/verif_chef_quatre_corrige_partition.pdf",
+      "metadata": "/home/studio/studio-musical/output/verif_chef_quatre_corrige_metadata.json",
+      "midi_interprete": "/home/studio/studio-musical/input/verif_chef_quatre_corrige.mid"
+    }
+  },
+  {
+    "nom": "verif_chef_quatre",
+    "intention": "mélodie clavier (4 notes) — éditeur",
+    "date_iso": "2026-06-15T11:44:34",
+    "ensemble": null,
+    "signature": null,
+    "rythme": null,
+    "mode": null,
+    "tonalite": null,
+    "grille": null,
+    "duree_s": 5.2,
+    "sha256_compose": null,
+    "sha256_interprete": "daf48bb9700b47829cc92ee0ce1d86274fe97a7ac477f59df0d56a543586cbf1",
+    "a_pdf": true,
+    "chemins": {
+      "master": "/home/studio/studio-musical/output/verif_chef_quatre_master.wav",
+      "pdf": "/home/studio/studio-musical/output/verif_chef_quatre_partition.pdf",
+      "metadata": "/home/studio/studio-musical/output/verif_chef_quatre_metadata.json",
+      "midi_interprete": "/home/studio/studio-musical/input/verif_chef_quatre.mid"
     }
   },
   {

@@ -123,3 +123,134 @@ def test_editeur_composer_cree_wav_reel(client):
     # L'audio se sert réellement via la route existante.
     ra = client.get(f"/api/audio/{nom}", auth=AUTH)
     assert ra.status_code == 200 and ra.headers["content-type"] == "audio/wav"
+
+
+# ═══════════════════════ BRIQUE 2 — DURÉES VARIÉES + SILENCES ════════════════
+def test_builder_rythme_quarterlengths_exacts(tmp_path):
+    """[ronde, blanche, noire, croche, double] -> quarterLengths [4,2,1,0.5,0.25]."""
+    from music21 import converter
+
+    elements = [
+        {"note": "C4", "duree": "ronde"},
+        {"note": "D4", "duree": "blanche"},
+        {"note": "E4", "duree": "noire"},
+        {"note": "F4", "duree": "croche"},
+        {"note": "G4", "duree": "double"},
+    ]
+    dest = tmp_path / "rythme.mid"
+    n = webapp._construire_midi_rythme(elements, dest)
+    assert n == 5
+    relu = converter.parse(str(dest))
+    # Préfixe = nos 5 événements ; un éventuel silence de fin de mesure incomplète
+    # est un artefact de NOTATION (music21 complète la dernière mesure), pas nos données.
+    evenements = list(relu.recurse().notesAndRests)[:5]
+    assert [float(e.quarterLength) for e in evenements] == [4.0, 2.0, 1.0, 0.5, 0.25]
+    assert [e.nameWithOctave for e in evenements] == ["C4", "D4", "E4", "F4", "G4"]
+
+
+def test_builder_silence_produit_un_rest(tmp_path):
+    """Un "rest" produit bien un Rest dans le flux (pas une note)."""
+    from music21 import converter
+
+    elements = [
+        {"note": "C4", "duree": "noire"},
+        {"note": "rest", "duree": "noire"},
+        {"note": "E4", "duree": "noire"},
+    ]
+    dest = tmp_path / "silence.mid"
+    webapp._construire_midi_rythme(elements, dest)
+    # Nos 3 événements (le bourrage éventuel de fin de mesure est ignoré).
+    evenements = list(converter.parse(str(dest)).recurse().notesAndRests)[:3]
+    assert [e.isRest for e in evenements] == [False, True, False]
+
+
+def test_builder_duree_pointee(tmp_path):
+    """"noire." -> 1.5 quarterLength (pointée)."""
+    from music21 import converter
+
+    dest = tmp_path / "pointee.mid"
+    webapp._construire_midi_rythme([{"note": "C4", "duree": "noire."}], dest)
+    e = list(converter.parse(str(dest)).recurse().notesAndRests)[0]
+    assert float(e.quarterLength) == 1.5
+
+
+def test_retrocompat_brique1_ancien_format(client):
+    """Ancien format (liste de chaînes) -> toujours 200, toutes des noires."""
+    nom = "test_editeur_retrocompat"
+    for suf in ("_master.wav", "_interprete_master.wav", "_corrige_master.wav"):
+        f = OUTPUT / f"{nom}{suf}"
+        if f.exists():
+            f.unlink()
+
+    r = client.post("/api/editeur/composer", auth=AUTH,
+                    json={"notes": ["C4", "E4"], "nom": nom})
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["format"] == "brique1"
+    assert data["n_notes"] == 2
+    # Le MIDI produit ne contient que des noires.
+    from music21 import converter
+    midi = INPUT / f"{nom}.mid"
+    qls = [float(e.quarterLength) for e in converter.parse(str(midi)).recurse().notes]
+    assert qls == [1.0, 1.0]
+    wav = OUTPUT / f"{nom}_master.wav"
+    assert wav.exists() and wav.stat().st_size > 0
+
+
+def test_duree_inexistante_rejetee_422(client):
+    """Durée "triple" hors vocabulaire -> 422, aucune compo créée."""
+    nom = "test_editeur_duree_ko"
+    wav = OUTPUT / f"{nom}_master.wav"
+    midi = INPUT / f"{nom}.mid"
+    for f in (wav, midi):
+        if f.exists():
+            f.unlink()
+
+    r = client.post("/api/editeur/composer", auth=AUTH,
+                    json={"notes": [{"note": "C4", "duree": "triple"}], "nom": nom})
+    assert r.status_code == 422, r.text
+    refuses = r.json()["detail"]["elements_refuses"]
+    assert refuses == [{"note": "C4", "duree": "triple"}]
+    assert not wav.exists() and not midi.exists()
+
+
+def test_note_invalide_format_objet_rejetee_422(client):
+    """Note "H9" en format objet -> 422, aucune compo."""
+    nom = "test_editeur_obj_noteko"
+    midi = INPUT / f"{nom}.mid"
+    if midi.exists():
+        midi.unlink()
+    r = client.post("/api/editeur/composer", auth=AUTH,
+                    json={"notes": [{"note": "H9", "duree": "noire"}], "nom": nom})
+    assert r.status_code == 422, r.text
+    assert {"note": "H9", "duree": "noire"} in r.json()["detail"]["elements_refuses"]
+    assert not midi.exists()
+
+
+def test_e2e_melodie_rythmee_wav_reel(client):
+    """POST mélodie rythmée (4 éléments mélangés, dont silence) -> .wav réel > 0."""
+    nom = "test_editeur_rythme_e2e"
+    for suf in ("_master.wav", "_interprete_master.wav", "_corrige_master.wav"):
+        f = OUTPUT / f"{nom}{suf}"
+        if f.exists():
+            f.unlink()
+
+    r = client.post("/api/editeur/composer", auth=AUTH, json={
+        "nom": nom,
+        "notes": [
+            {"note": "C4", "duree": "blanche"},
+            {"note": "rest", "duree": "noire"},
+            {"note": "E4", "duree": "croche."},
+            {"note": "G4", "duree": "double"},
+        ],
+    })
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["format"] == "brique2"
+    assert data["n_notes"] == 4
+    assert data["master_nom"] == nom
+
+    wav = OUTPUT / f"{nom}_master.wav"
+    assert wav.exists() and wav.stat().st_size > 0, "le WAV rythmé doit exister sur disque"
+    ra = client.get(f"/api/audio/{nom}", auth=AUTH)
+    assert ra.status_code == 200 and ra.headers["content-type"] == "audio/wav"

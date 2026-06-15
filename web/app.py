@@ -27,7 +27,7 @@ import secrets
 import sys
 import tempfile
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger("studio.web")
 
@@ -79,6 +79,20 @@ NOM_VALIDE = re.compile(r"^[A-Za-z0-9_-]+$")
 NOTE_VALIDE = re.compile(r"^[A-G](#|b)?[2-6]$")
 # Tempo par défaut de l'éditeur (noires). Brique 1 : une seule voix, durée fixe.
 EDITEUR_TEMPO = 100
+
+# Brique 2 — vocabulaire FERMÉ des durées (nom -> quarterLength music21). Le
+# « . » suffixe une note pointée (durée × 1.5). Toute durée hors de ce dict est
+# REFUSÉE (jamais devinée). « double » = double croche (1/4 de noire).
+DUREES = {
+    "ronde": 4.0,
+    "blanche": 2.0,
+    "blanche.": 3.0,
+    "noire": 1.0,
+    "noire.": 1.5,
+    "croche": 0.5,
+    "croche.": 0.75,
+    "double": 0.25,
+}
 
 USERNAME = "studio"
 
@@ -286,9 +300,17 @@ class DemandeComposition(BaseModel):
 
 
 class DemandeEditeur(BaseModel):
-    """Mélodie MONOPHONIQUE saisie au clavier de l'éditeur : une liste de notes
-    scientifiques (ex. ["C4", "E4", "G4"]) et un nom de pièce."""
-    notes: List[str]
+    """Mélodie MONOPHONIQUE de l'éditeur. Deux formats acceptés (rétrocompat) :
+
+      - Brique 1 : liste de chaînes scientifiques (ex. ["C4", "E4", "G4"]) —
+        interprétées comme des NOIRES.
+      - Brique 2 : liste d'objets {note, duree}, où `note` est une note
+        scientifique ou "rest" (silence), et `duree` ∈ DUREES
+        (ex. [{"note": "C4", "duree": "blanche"}, {"note": "rest", "duree": "noire"}]).
+
+    `notes` reste le nom du champ dans les deux cas (un seul point d'entrée).
+    """
+    notes: List[Any]
     nom: str
 
 
@@ -315,6 +337,98 @@ def _construire_midi_monophonique(notes: List[str], dest: Path) -> int:
     dest.parent.mkdir(parents=True, exist_ok=True)
     partition.write("midi", fp=str(dest))
     return len(notes)
+
+
+def _construire_midi_rythme(elements: List[Dict[str, str]], dest: Path) -> int:
+    """Construit un flux music21 MONOPHONIQUE à DURÉES VARIÉES + silences (Brique 2).
+
+    `elements` = liste d'objets {note, duree} DÉJÀ validés : `note` est une note
+    scientifique (ex. "C4") ou "rest" (silence) ; `duree` ∈ DUREES. Une seule
+    voix, une seule Part, un seul Score. Aucune hauteur ni durée inventée : le
+    quarterLength vient directement de DUREES, le bémol « b » -> « - » (music21).
+    Retourne le nombre d'éléments écrits (notes + silences).
+    """
+    from music21 import stream, note as m21note, tempo as m21tempo, meter
+
+    partie = stream.Part()
+    partie.append(m21tempo.MetronomeMark(number=EDITEUR_TEMPO))
+    partie.append(meter.TimeSignature("4/4"))
+    for el in elements:
+        ql = DUREES[el["duree"]]
+        nom_note = el["note"]
+        if nom_note == "rest":
+            evenement = m21note.Rest()
+        else:
+            evenement = m21note.Note(nom_note.replace("b", "-"))
+        evenement.quarterLength = ql
+        partie.append(evenement)
+    partition = stream.Score()
+    partition.insert(0, partie)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    partition.write("midi", fp=str(dest))
+    return len(elements)
+
+
+def _valider_et_normaliser_elements(items: List[Any]) -> List[Dict[str, str]]:
+    """Détecte le format (Brique 1 chaînes vs Brique 2 objets), valide STRICTEMENT
+    et renvoie une liste normalisée [{note, duree}, ...].
+
+    - Liste vide -> 422.
+    - Anciens éléments (chaînes) -> {note: <chaîne>, duree: "noire"} (rétrocompat).
+    - Nouveaux éléments (objets {note, duree}) tels quels.
+    - Format mélangé -> 422 (malformé, jamais deviné).
+    Lève HTTPException 422 avec la liste EXACTE des éléments refusés ; aucune
+    écriture/compo n'est lancée tant que la validation n'est pas passée.
+    """
+    if not items:
+        raise HTTPException(status_code=422, detail="Mélodie vide — posez au moins une note.")
+
+    tous_chaines = all(isinstance(it, str) for it in items)
+    tous_objets = all(isinstance(it, dict) for it in items)
+    if not (tous_chaines or tous_objets):
+        raise HTTPException(
+            status_code=422,
+            detail="Format mélangé : envoyez soit des chaînes (Brique 1), soit des objets {note, duree}.",
+        )
+
+    if tous_chaines:
+        # Rétrocompat Brique 1 : chaque chaîne = une NOIRE. La forme d'erreur reste
+        # IDENTIQUE à Brique 1 (`notes_refusees` : liste de chaînes) — contrat figé.
+        notes = [str(it).strip() for it in items]
+        refusees = [n for n in notes if not NOTE_VALIDE.match(n)]
+        if refusees:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "message": "Notes refusées (format attendu : A–G, # ou b optionnel, octave 2–6).",
+                    "notes_refusees": refusees,
+                },
+            )
+        return [{"note": n, "duree": "noire"} for n in notes]
+
+    # Brique 2 : objets {note, duree}. Refus -> `elements_refuses` (liste d'objets).
+    elements: List[Dict[str, str]] = []
+    for it in items:
+        elements.append({
+            "note": str(it.get("note", "")).strip(),
+            "duree": str(it.get("duree", "")).strip(),
+        })
+    refuses = []
+    for el in elements:
+        note_ok = el["note"] == "rest" or bool(NOTE_VALIDE.match(el["note"]))
+        duree_ok = el["duree"] in DUREES
+        if not (note_ok and duree_ok):
+            refuses.append(el)
+    if refuses:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": ("Éléments refusés — note attendue : A–G(#|b)?[2-6] ou \"rest\" ; "
+                            f"durée attendue ∈ {sorted(DUREES)}."),
+                "elements_refuses": refuses,
+            },
+        )
+    return elements
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -379,35 +493,32 @@ def page_editeur(request: Request, _: str = Depends(exiger_auth)) -> HTMLRespons
 
 @app.post("/api/editeur/composer")
 def api_editeur_composer(demande: DemandeEditeur, _: str = Depends(exiger_auth)) -> Dict:
-    """Rend une mélodie MONOPHONIQUE saisie au clavier via la chaîne EXISTANTE.
+    """Rend une mélodie MONOPHONIQUE de l'éditeur via la chaîne EXISTANTE.
 
-    Étapes : valide le nom + chaque note (regex stricte) -> construit un MIDI
-    monophonique (noires) -> `importateur.importer` (jouer + correcteur + chef,
-    rendu=True implicite) -> renvoie le rapport RÉEL (chemins audio/pdf vérifiés).
-    Une note invalide => 422 + liste des notes refusées, AUCUNE compo lancée. Un
-    échec d'étape est déclaré (jamais de faux succès).
+    Accepte les DEUX formats (rétrocompat) : chaînes "C4" (Brique 1, noires) ou
+    objets {note, duree} avec silences (Brique 2). Étapes : valide le nom + chaque
+    élément (note + durée, vocabulaire fermé) -> construit le MIDI via le bon
+    builder -> `importateur.importer` (jouer + correcteur + chef, rendu réel) ->
+    renvoie le rapport RÉEL. Élément invalide => 422 + liste exacte des refusés,
+    AUCUNE compo lancée. Échec d'étape déclaré (jamais de faux succès).
     """
     nom = _valider_nom(demande.nom.strip())
 
-    # ── Validation STRICTE des notes — avant toute écriture/rendu ─────────────
-    notes = [str(n).strip() for n in (demande.notes or [])]
-    if not notes:
-        raise HTTPException(status_code=422, detail="Mélodie vide — cliquez au moins une note.")
-    refusees = [n for n in notes if not NOTE_VALIDE.match(n)]
-    if refusees:
-        raise HTTPException(
-            status_code=422,
-            detail={
-                "message": "Notes refusées (format attendu : A–G, # ou b optionnel, octave 2–6).",
-                "notes_refusees": refusees,
-            },
-        )
+    items = list(demande.notes or [])
+    # Routage : format Brique 1 (toutes chaînes) -> builder noires ; sinon rythmé.
+    format_ancien = bool(items) and all(isinstance(it, str) for it in items)
 
-    # ── MIDI monophonique nommé d'après <nom> (=> output/<nom>_master.wav brut) ─
+    # Validation STRICTE (note + durée) AVANT toute écriture. 422 si un refus.
+    elements = _valider_et_normaliser_elements(items)
+
     INPUT.mkdir(parents=True, exist_ok=True)
     midi_path = INPUT / f"{nom}.mid"
     try:
-        n_ecrites = _construire_midi_monophonique(notes, midi_path)
+        if format_ancien:
+            # Brique 1 intacte : on garde _construire_midi_monophonique (noires).
+            n_ecrites = _construire_midi_monophonique([el["note"] for el in elements], midi_path)
+        else:
+            n_ecrites = _construire_midi_rythme(elements, midi_path)
     except Exception as exc:  # noqa: BLE001 — échec de construction déclaré tel quel
         raise HTTPException(status_code=500, detail=f"Construction MIDI impossible : {exc}") from exc
 
@@ -426,7 +537,7 @@ def api_editeur_composer(demande: DemandeEditeur, _: str = Depends(exiger_auth))
     # La version BRUTE rejoue EXACTEMENT les notes cliquées (master_nom = <nom>) ;
     # c'est elle que sert /api/audio/{nom}. L'interprétée (vélocités vivantes, 0
     # hauteur changée) reste disponible sous <nom>_interprete.
-    intention_web = f"mélodie clavier ({n_ecrites} notes) — éditeur"
+    intention_web = f"mélodie clavier ({n_ecrites} éléments) — éditeur"
     for master in (nom, f"{nom}_interprete", f"{nom}_corrige"):
         if (OUTPUT / f"{master}_master.wav").exists():
             _enregistrer_intention(master, intention_web)
@@ -442,7 +553,8 @@ def api_editeur_composer(demande: DemandeEditeur, _: str = Depends(exiger_auth))
     return {
         "nom": nom,
         "n_notes": n_ecrites,
-        "notes": notes,
+        "elements": elements,
+        "format": "brique1" if format_ancien else "brique2",
         "intention": intention_web,
         "midi": str(midi_path.resolve()),
         # master_nom = version brute : on entend EXACTEMENT ce qui a été cliqué.
