@@ -13,6 +13,7 @@ par l'utilisateur.
 
 from __future__ import annotations
 
+import random
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -162,6 +163,10 @@ class Section:
     grille_accords: List[Tuple[str, frozenset]]
     nb_mesures: int
     graine: int
+    # --- Brique 6.2 : variation thematique. Defaut 0 -> AUCUNE variation (reprise
+    #     exacte = 6.1 bit-identique). intensite_variation in [0,1] (borne a l'usage). ---
+    intensite_variation: float = 0.0
+    graine_variation: int = 0
 
 
 def plan_ternaire(
@@ -171,20 +176,25 @@ def plan_ternaire(
     mes_B: int,
     graine_base: int,
     decalage_B: int = 100,
+    intensite_variation: float = 0.0,
+    graine_variation: int = 7,
 ) -> List[Section]:
     """Construit un plan ternaire [A, B, A'] deterministe (aucune graine implicite).
 
     A  : grille_A, graine = graine_base.
     B  : grille_B (contrastante), graine = graine_base + decalage_B (decale -> contraste).
-    A' : grille_A, MEME graine que A -> A' reprend A a l'identique (retour thematique).
-         (6.1 : A' = reprise exacte ; la variation viendra en 6.2.)
+    A' : grille_A, MEME graine que A (meme matiere que A).
+         - intensite_variation == 0 -> A' = reprise EXACTE de A (comportement 6.1) ;
+         - intensite_variation > 0  -> A' est VARIE (6.2 : transposition d'octave
+           contrainte a l'accord, deterministe via graine_variation). A et B inchanges.
     """
     gA = [(nom, frozenset(pcs)) for nom, pcs in grille_A]
     gB = [(nom, frozenset(pcs)) for nom, pcs in grille_B]
     return [
         Section("A", gA, mes_A, graine_base),
         Section("B", gB, mes_B, graine_base + decalage_B),
-        Section("A'", gA, mes_A, graine_base),
+        Section("A'", gA, mes_A, graine_base,
+                intensite_variation=intensite_variation, graine_variation=graine_variation),
     ]
 
 
@@ -207,6 +217,58 @@ def grille_assemblee(
 def duree_section_s(nb_mesures: int, tempo: float, signature: Tuple[int, int]) -> float:
     """Duree exacte (s) d'une section : nb_mesures x noires/mesure x (60/tempo)."""
     return nb_mesures * compositeur._beats_mesure(signature) * (60.0 / tempo)
+
+
+def varier_section(
+    notes_section: Sequence[pretty_midi.Note],
+    grille_section: Optional[Sequence[Tuple[str, frozenset]]] = None,
+    signature: Tuple[int, int] = (4, 4),
+    intensite: float = 0.0,
+    graine_variation: int = 0,
+) -> List[pretty_midi.Note]:
+    """Varie les notes d'UNE section (un pupitre) par TRANSPOSITION D'OCTAVE deterministe.
+
+    PERIMETRE HONNETE (6.2) : transformation SIMPLE et SURE, pas du developpement
+    thematique savant. On deplace d'une octave (+/-12 demi-tons) une PROPORTION
+    `intensite` des notes, choisies de facon deterministe (random.Random(graine)).
+    Le rythme/onsets sont INCHANGES (seule la hauteur d'octave bouge ; la variation
+    rythmique viendra plus tard).
+
+    HARMONIE PRESERVEE PAR CONSTRUCTION : +/-12 ne change pas la pitch-class
+    (pitch % 12 constant) -> la note reste dans l'accord de sa mesure, quel que soit
+    cet accord. `grille_section` n'est donc pas necessaire a la surete (acceptee pour
+    l'API / verif defensive). Aucune note hors [0,127].
+
+    NEUTRALITE : intensite <= 0 -> notes recopiees a l'identique (retour exact).
+    DETERMINISME : meme intensite + meme graine -> meme resultat.
+    """
+    copies = [
+        pretty_midi.Note(velocity=n.velocity, pitch=n.pitch, start=n.start, end=n.end)
+        for n in notes_section
+    ]
+    if intensite <= 0.0 or not copies:
+        return copies
+    intensite = min(1.0, intensite)  # borne stricte
+    rng = random.Random(graine_variation)
+
+    pitches = [n.pitch for n in copies]
+    centre = (min(pitches) + max(pitches)) / 2.0
+
+    # Ordre fixe (start, pitch) -> consommation rng deterministe.
+    for n in sorted(copies, key=lambda x: (x.start, x.pitch)):
+        if rng.random() >= intensite:
+            continue
+        p = n.pitch
+        # Transposition d'octave VERS le centre de la tessiture (reste raisonnable),
+        # bornee a [0,127]. pitch-class inchange -> accord preserve.
+        if p <= centre and p + 12 <= 127:
+            n.pitch = p + 12
+        elif p - 12 >= 0:
+            n.pitch = p - 12
+        elif p + 12 <= 127:
+            n.pitch = p + 12
+        # sinon : aucune octave possible dans [0,127] -> note inchangee.
+    return copies
 
 
 def composer_structure(
@@ -254,7 +316,15 @@ def composer_structure(
                     )
                     ordre.append(inst.name)
                 cible = insts_par_nom[inst.name]
-                for n in inst.notes:
+                # 6.2 : variation OPT-IN du retour. intensite 0 -> notes inchangees
+                # (chemin 6.1 strict). Appliquee AVANT le decalage temporel.
+                notes_src = (
+                    varier_section(inst.notes, sec.grille_accords, signature,
+                                   sec.intensite_variation, sec.graine_variation)
+                    if sec.intensite_variation > 0.0
+                    else inst.notes
+                )
+                for n in notes_src:
                     cible.notes.append(
                         pretty_midi.Note(
                             velocity=n.velocity, pitch=n.pitch,
