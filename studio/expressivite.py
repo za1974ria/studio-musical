@@ -22,8 +22,8 @@ from __future__ import annotations
 
 import math
 import random
-from dataclasses import dataclass, field
-from typing import List, Optional, Sequence, Tuple
+from dataclasses import dataclass, field, replace
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import pretty_midi
 
@@ -64,6 +64,11 @@ class ProfilExpressif:
     # art_staccato : 0..1, raccourcissement des notes "detache" (0.4 -> duree x0.6).
     art_legato: float = 0.0
     art_staccato: float = 0.0
+    # --- Brique 5A.3 : profils par instrument. Defaut = {} -> AUCUNE surcharge, donc
+    #     un profil global reste bit-identique a la 5A.2 (5A.3 strictement additif). ---
+    # Cle = nom d'instrument (str, ex. "Cello") OU programme GM (int, ex. 42) ; valeur =
+    # dict partiel des champs a surcharger pour ce pupitre (les absents -> valeur globale).
+    profils_instruments: Dict = field(default_factory=dict)
 
 
 @dataclass
@@ -387,15 +392,52 @@ def humaniser(
     return out
 
 
+def profil_pour_instrument(
+    profil_global: ProfilExpressif, instrument: pretty_midi.Instrument
+) -> ProfilExpressif:
+    """Resout le profil effectif d'UN instrument (surcharge opt-in par pupitre).
+
+    Sans surcharge applicable -> RETOURNE LE PROFIL GLOBAL TEL QUEL (meme objet) :
+    neutralite absolue (sortie bit-identique a la 5A.2). Sinon -> COPIE du global
+    (dataclasses.replace) avec UNIQUEMENT les champs surcharges remplaces ; les
+    champs absents gardent la valeur globale, le SEED reste celui du global sauf
+    surcharge explicite. La cle est resolue de facon deterministe :
+        1) nom de l'instrument (str) s'il figure dans profils_instruments ;
+        2) sinon programme GM (int) s'il y figure ;
+        3) sinon aucune surcharge -> profil global.
+    Le champ profils_instruments lui-meme n'est jamais surchargeable (ignore).
+    """
+    overrides = profil_global.profils_instruments
+    if not overrides:
+        return profil_global
+
+    cle = None
+    if instrument.name in overrides:
+        cle = instrument.name
+    elif instrument.program in overrides:
+        cle = instrument.program
+    if cle is None:
+        return profil_global
+
+    surcharge = {
+        k: v for k, v in overrides[cle].items() if k != "profils_instruments"
+    }
+    if not surcharge:
+        return profil_global
+    return replace(profil_global, **surcharge)
+
+
 def humaniser_partition(partition_midi: pretty_midi.PrettyMIDI, profil: ProfilExpressif) -> None:
     """Humanise EN PLACE chaque instrument d'un PrettyMIDI selon le profil (seede).
 
-    Chaque instrument est humanise avec le meme seed -> meme partition + meme seed =
-    sortie identique. Les pistes de percussion (canal drum) sont humanisees aussi
-    (velocite/timing), ce qui reste musicalement valide.
+    Chaque instrument est humanise avec le profil RESOLU pour ce pupitre (5A.3 :
+    surcharge opt-in). Si profils_instruments est vide, chaque instrument recoit le
+    profil global inchange -> meme partition + meme seed = sortie bit-identique a la
+    5A.2. Les pistes de percussion (canal drum) sont humanisees aussi (velocite/timing).
     """
     sig = SignatureRythmique.from_pretty_midi(partition_midi)
     for inst in partition_midi.instruments:
         if not inst.notes:
             continue
-        inst.notes = humaniser(inst.notes, profil, sig)
+        profil_inst = profil_pour_instrument(profil, inst)
+        inst.notes = humaniser(inst.notes, profil_inst, sig)
