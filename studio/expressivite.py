@@ -20,6 +20,7 @@ GARANTIES :
 
 from __future__ import annotations
 
+import math
 import random
 from dataclasses import dataclass, field
 from typing import List, Optional, Sequence, Tuple
@@ -40,6 +41,12 @@ class ProfilExpressif:
     vel_jitter            : amplitude max (+/-) du bruit de velocite (entier).
     timing_jitter_ms      : micro-decalage d'attaque max (+/-), en millisecondes.
     duree_jitter_pct      : variation max (+/-) de duree, en fraction (0.04 = +/-4%).
+
+    --- Brique 5A.1 : rubato de phrase (MACRO-timing). Defaut = 0 -> AUCUN effet,
+        donc un profil 5A reste bit-identique a l'existant (5A.1 strictement additif). ---
+    rubato_ralenti_fin_pct   : ritardando de cadence en fin de phrase (0.06 = +6%).
+    rubato_pousse_milieu_pct : legere poussee vers le sommet melodique (0.03 = -3%).
+    rubato_courbe            : forme de la courbe ("cosine" ; toute autre valeur -> cosine).
     """
 
     seed: int
@@ -48,6 +55,9 @@ class ProfilExpressif:
     vel_jitter: int = 6
     timing_jitter_ms: float = 8.0
     duree_jitter_pct: float = 0.04
+    rubato_ralenti_fin_pct: float = 0.0
+    rubato_pousse_milieu_pct: float = 0.0
+    rubato_courbe: str = "cosine"
 
 
 @dataclass
@@ -76,6 +86,19 @@ class SignatureRythmique:
         downbeats = tuple(float(b) for b in midi.get_downbeats())
         return cls(numerator=num, denominator=den, beats=beats, downbeats=downbeats)
 
+    def beat_duration(self) -> float:
+        """Duree mediane d'un temps (sec), pour seuiller la detection de phrases.
+
+        Tiree de l'ecart median entre temps reels. Fallback honnete 0.5 s (120 bpm)
+        si la grille est absente -> la detection reste deterministe et bornee.
+        """
+        if len(self.beats) >= 2:
+            spacings = [b - a for a, b in zip(self.beats, self.beats[1:]) if b > a]
+            if spacings:
+                spacings.sort()
+                return spacings[len(spacings) // 2]
+        return 0.5
+
     def _tolerance(self) -> float:
         """Tolerance d'alignement (sec) : ~6% de l'ecart median entre temps."""
         if len(self.beats) >= 2:
@@ -103,6 +126,121 @@ def _clamp_velocity(v: int) -> int:
     return max(1, min(127, int(v)))
 
 
+@dataclass
+class Phrase:
+    """Un segment musical d'une voix : indices ordonnes de notes + bornes temporelles.
+
+    indices : positions (dans la liste de notes triee passee a detecter_phrases).
+    debut   : onset de la 1re note (sec). fin : fin de la note la plus tardive (sec).
+    """
+
+    indices: List[int]
+    debut: float
+    fin: float
+
+
+def detecter_phrases(
+    notes: Sequence[pretty_midi.Note],
+    beat_s: float = 0.5,
+    max_beats: float = 8.0,
+) -> List[Phrase]:
+    """Decoupe une VOIX en phrases, deterministe et sans aucun ML.
+
+    CRITERE de frontiere (reproductible) : on ouvre une nouvelle phrase des qu'UN
+    des deux est vrai entre la note courante et la phrase en cours :
+      1) SILENCE : l'ecart (note.start - fin_max_de_la_phrase) >= 1 temps (beat_s) ;
+      2) LONGUEUR MAX : la phrase couvre deja >= max_beats temps (defaut 8) -> on
+         coupe pour eviter une phrase interminable.
+    Les notes sont triees par onset ; `fin_max` suit la note la plus tardive (gere
+    la polyphonie). Sans note -> aucune phrase.
+    """
+    src = sorted(range(len(notes)), key=lambda i: (notes[i].start, notes[i].pitch))
+    if not src:
+        return []
+
+    gap_seuil = beat_s
+    longueur_max = max_beats * beat_s
+
+    phrases: List[Phrase] = []
+    cur: List[int] = []
+    debut = 0.0
+    fin_max = 0.0
+    for i in src:
+        n = notes[i]
+        if cur and (
+            (n.start - fin_max) >= gap_seuil or (n.start - debut) >= longueur_max
+        ):
+            phrases.append(Phrase(indices=cur, debut=debut, fin=fin_max))
+            cur = []
+        if not cur:
+            debut = n.start
+            fin_max = n.end
+        cur.append(i)
+        fin_max = max(fin_max, n.end)
+    if cur:
+        phrases.append(Phrase(indices=cur, debut=debut, fin=fin_max))
+    return phrases
+
+
+def _courbe_rubato(p: float, p_peak: float, profil: ProfilExpressif) -> float:
+    """Facteur de tempo LISSE en position p in [0,1] de la phrase (deterministe, sans rng).
+
+    - ritardando de fin : poids (1-cos(pi*p))/2, ~0 au debut -> 1 a la cadence ;
+    - poussee de sommet : bosse en cosinus surelevee, =1 au sommet melodique p_peak,
+      ->0 a une demi-phrase de distance.
+    factor > 1 = plus lent (intervalle dilate) ; < 1 = plus rapide (intervalle comprime).
+    Clamp de securite a 0.2 -> jamais nul/negatif (onsets restent croissants).
+    """
+    fin = (1.0 - math.cos(math.pi * p)) / 2.0
+    d = abs(p - p_peak)
+    sommet = max(0.0, math.cos(math.pi * min(1.0, 2.0 * d)))
+    factor = 1.0 + profil.rubato_ralenti_fin_pct * fin - profil.rubato_pousse_milieu_pct * sommet
+    return max(0.2, factor)
+
+
+def appliquer_rubato(
+    phrase: Phrase, notes: Sequence[pretty_midi.Note], profil: ProfilExpressif
+) -> dict[float, float]:
+    """Re-place les onsets d'une phrase selon la courbe de rubato (macro-timing).
+
+    Retourne un mapping {onset_original -> onset_rubato} pour les onsets DISTINCTS
+    de la phrase. Methode : chaque intervalle inter-onset est dilate/comprime par le
+    facteur de courbe, PUIS l'ensemble est renormalise pour conserver la duree totale
+    de la phrase. Consequences garanties :
+      - debut et fin de phrase INCHANGES -> les frontieres (et la synchro inter-voix)
+        sont preservees ; le rubato ne fait que redistribuer le temps a l'interieur ;
+      - tous les facteurs > 0 -> onsets STRICTEMENT croissants (jamais de croisement) ;
+      - purement deterministe (aucun rng) : neutralite exacte quand les pct valent 0.
+    """
+    distinct = sorted({notes[i].start for i in phrase.indices})
+    if len(distinct) < 2:
+        return {d: d for d in distinct}
+    span = distinct[-1] - distinct[0]
+    if span <= 0:
+        return {d: d for d in distinct}
+
+    # Sommet melodique = note la plus aigue (onset le plus tot en cas d'egalite).
+    peak_i = max(phrase.indices, key=lambda i: (notes[i].pitch, -notes[i].start))
+    p_peak = (notes[peak_i].start - distinct[0]) / span
+
+    intervals = [distinct[i + 1] - distinct[i] for i in range(len(distinct) - 1)]
+    scaled: List[float] = []
+    for i, iv in enumerate(intervals):
+        milieu = ((distinct[i] + distinct[i + 1]) / 2.0 - distinct[0]) / span
+        scaled.append(iv * _courbe_rubato(milieu, p_peak, profil))
+
+    total = sum(intervals)
+    total_scaled = sum(scaled)
+    norm = total / total_scaled if total_scaled > 0 else 1.0
+
+    mapping = {distinct[0]: distinct[0]}
+    cum = distinct[0]
+    for i in range(len(intervals)):
+        cum += scaled[i] * norm
+        mapping[distinct[i + 1]] = cum
+    return mapping
+
+
 def humaniser(
     notes: Sequence[pretty_midi.Note],
     profil: ProfilExpressif,
@@ -128,16 +266,33 @@ def humaniser(
         if not distinct or n.start != distinct[-1]:
             distinct.append(n.start)
 
+    # --- Rubato de phrase (MACRO-timing), applique AVANT le micro-timing 5A ---
+    #     Courbe deterministe (aucun rng). Si les deux pct rubato valent 0 -> on garde
+    #     les onsets d'origine (r[s] == s) -> sortie BIT-IDENTIQUE a la 5A (neutralite).
+    rubato_actif = (
+        profil.rubato_ralenti_fin_pct != 0.0 or profil.rubato_pousse_milieu_pct != 0.0
+    )
+    if rubato_actif:
+        beat_s = sig.beat_duration()
+        rubato_map: dict[float, float] = {}
+        for phrase in detecter_phrases(src, beat_s):
+            rubato_map.update(appliquer_rubato(phrase, src, profil))
+        r = {s: rubato_map.get(s, s) for s in distinct}
+    else:
+        r = {s: s for s in distinct}
+
     # --- Passe 1 : un decalage d'attaque par onset distinct, borne a +/- la moitie
-    #     de l'ecart aux onsets voisins -> deux onsets ne peuvent jamais se croiser. ---
+    #     de l'ecart (post-rubato) aux onsets voisins -> deux onsets ne se croisent jamais.
+    #     Les ecarts/onsets de reference sont ceux APRES rubato (composition macro+micro). ---
     new_onset: dict[float, float] = {}
     for i, s in enumerate(distinct):
-        gap_prev = s - distinct[i - 1] if i > 0 else float("inf")
-        gap_next = distinct[i + 1] - s if i + 1 < len(distinct) else float("inf")
+        rs = r[s]
+        gap_prev = rs - r[distinct[i - 1]] if i > 0 else float("inf")
+        gap_next = r[distinct[i + 1]] - rs if i + 1 < len(distinct) else float("inf")
         low = -min(max_shift_s, 0.5 * gap_prev)
         high = min(max_shift_s, 0.5 * gap_next)
         offset = rng.uniform(low, high) if high > low else 0.0
-        new_onset[s] = max(0.0, s + offset)
+        new_onset[s] = max(0.0, rs + offset)
 
     # Onset suivant (pour plafonner l'extension de duree, anti-chevauchement).
     next_onset_new: dict[float, float] = {}
