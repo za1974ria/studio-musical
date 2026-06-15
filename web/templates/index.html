@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>STUDIO — Atelier Nocturne</title>
+
+  <!-- Typographie : serif gravée (Cormorant Garamond) + sans-serif épurée (Inter) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Inter:wght@300;400;500&display=swap"
+    rel="stylesheet" />
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+
+<body>
+  <!-- Vignettage + grain (texture « matière ») posés par-dessus le fond nuit -->
+  <div class="grain" aria-hidden="true"></div>
+  <div class="vignette" aria-hidden="true"></div>
+
+  <main class="scene">
+
+    <!-- ═══════════════ HÉRO : titre gravé + champ d'intention ═══════════════ -->
+    <header class="hero">
+      <p class="hero__kicker">avant le lever de rideau</p>
+      <h1 class="hero__title">STUDIO</h1>
+      <p class="hero__subtitle">
+        une intention en français&nbsp;· une pièce jouée&nbsp;· déterministe et honnête
+      </p>
+      <p class="hero__subtitle">
+        ou <a class="lien-musescore" href="/editeur">✎ composez note à note dans l'éditeur clavier</a>
+      </p>
+
+      <form id="form-composer" class="atelier" autocomplete="off">
+        <textarea
+          id="intention"
+          class="atelier__intention"
+          rows="2"
+          placeholder="décrivez votre musique…  « mélancolique, lent, tension qui monte puis se résout »"
+        ></textarea>
+        <div class="atelier__ligne">
+          <input
+            id="nom"
+            class="atelier__nom"
+            type="text"
+            value="ma_piece"
+            spellcheck="false"
+            aria-label="nom de la pièce"
+            placeholder="nom (lettres, chiffres, - _)" />
+          <button id="btn-composer" class="bouton-or" type="submit">
+            <span class="bouton-or__label">Composer</span>
+          </button>
+        </div>
+        <p id="form-erreur" class="atelier__erreur" hidden></p>
+      </form>
+
+      <!-- ACCORDAGE DE L'ORCHESTRE : les 4 étapes s'allument une à une -->
+      <ol id="accordage" class="accordage" hidden>
+        <li class="etape" data-etape="0"><span class="etape__pastille"></span><span class="etape__nom">Traduction</span></li>
+        <li class="etape" data-etape="1"><span class="etape__pastille"></span><span class="etape__nom">Composition</span></li>
+        <li class="etape" data-etape="2"><span class="etape__pastille"></span><span class="etape__nom">Correction</span></li>
+        <li class="etape" data-etape="3"><span class="etape__pastille"></span><span class="etape__nom">Interprétation</span></li>
+      </ol>
+    </header>
+
+    <!-- ═══════════════ VOTRE PARTITION : import + pont MuseScore ═══════════════ -->
+    <section class="import">
+      <div class="collection__entete">
+        <h2 class="section-titre">votre partition</h2>
+        <p class="rapport__sous">
+          déposez la partition exportée de MuseScore — le studio en joue
+          <em>3 versions</em> : brute · corrigée · interprétée
+        </p>
+      </div>
+
+      <form id="form-importer" class="atelier" autocomplete="off">
+        <!-- ZONE DE DÉPÔT dorée : drag & drop OU clic pour choisir -->
+        <label id="depot" class="depot" for="depot-fichier">
+          <input id="depot-fichier" class="depot__input"
+                 type="file" accept=".mxl,.musicxml,.mid,.midi" hidden />
+          <span class="depot__icone" aria-hidden="true">♪</span>
+          <span class="depot__titre">déposez la partition exportée de MuseScore (.mxl ou .mid)</span>
+          <span class="depot__sous">glissez le fichier ici, ou cliquez pour choisir — .mxl / .musicxml / .mid / .midi</span>
+          <span id="depot-choisi" class="depot__choisi" hidden></span>
+        </label>
+
+        <div class="atelier__ligne">
+          <input id="import-nom" class="atelier__nom" type="text" spellcheck="false"
+                 aria-label="nom de la pièce importée"
+                 placeholder="nom (optionnel — sinon le nom du fichier)" />
+        </div>
+        <div class="atelier__ligne">
+          <input id="import-grille" class="atelier__nom" type="text" spellcheck="false"
+                 aria-label="grille d'accords optionnelle"
+                 placeholder="ex. Em C C — laissez vide pour déduction automatique" />
+          <button id="btn-importer" class="bouton-or" type="submit">
+            <span class="bouton-or__label">Importer et jouer</span>
+          </button>
+        </div>
+        <p id="import-erreur" class="atelier__erreur" hidden></p>
+      </form>
+
+      <!-- Pont MuseScore : lien élégant + note honnête -->
+      <div class="musescore">
+        <a class="lien-musescore" href="https://musescore.org/fr" target="_blank" rel="noopener">
+          ✎ Composer à la main dans MuseScore
+        </a>
+        <p class="musescore__note">
+          écrivez vos notes dans MuseScore, exportez en <code>.mxl</code>, déposez le fichier ici.
+          <span class="musescore__iso">L'éditeur MuseScore reste un logiciel PC&nbsp;; ici on importe le fichier exporté — on ne l'édite pas dans le navigateur.</span>
+        </p>
+      </div>
+
+      <!-- PROGRESSION honnête : les 5 phases réelles de l'import -->
+      <ol id="import-progres" class="accordage" hidden>
+        <li class="etape" data-etape="0"><span class="etape__pastille"></span><span class="etape__nom">Conversion</span></li>
+        <li class="etape" data-etape="1"><span class="etape__pastille"></span><span class="etape__nom">Brut</span></li>
+        <li class="etape" data-etape="2"><span class="etape__pastille"></span><span class="etape__nom">Correction</span></li>
+        <li class="etape" data-etape="3"><span class="etape__pastille"></span><span class="etape__nom">Interprétation</span></li>
+        <li class="etape" data-etape="4"><span class="etape__pastille"></span><span class="etape__nom">Gravure</span></li>
+      </ol>
+
+      <!-- RÉSULTAT : inspection réelle + 3 cartes côte à côte -->
+      <div id="import-resultat" class="import-resultat" hidden>
+        <p id="import-inspection" class="rapport__sous"></p>
+        <div id="import-cartes" class="import-cartes"></div>
+      </div>
+    </section>
+
+    <!-- ═══════════════ RAPPORT RÉVÉLÉ (partition de l'intention) ═══════════════ -->
+    <section id="rapport" class="rapport" hidden>
+      <div class="rapport__entete">
+        <h2 class="section-titre">la partition de l'intention</h2>
+        <p class="rapport__sous">faits vérifiés sur les fichiers réellement produits</p>
+      </div>
+
+      <!-- Frise d'accords : pastilles dorées Dm — Gm — A … -->
+      <div class="frise" id="frise"></div>
+
+      <div class="rapport__grille">
+        <div class="carte-info" id="info-ensemble"></div>
+        <div class="carte-info" id="info-mode"></div>
+        <div class="carte-info" id="info-gamme"></div>
+        <div class="carte-info" id="info-sommet"></div>
+        <div class="carte-info" id="info-justesse"></div>
+      </div>
+
+      <!-- Traduction mot -> paramètre + mots ignorés -->
+      <div class="traduction-detail">
+        <h3 class="bloc-titre">mot&nbsp;→&nbsp;paramètre</h3>
+        <ul id="justifications" class="justifs"></ul>
+        <p id="mots-ignores" class="mots-ignores"></p>
+      </div>
+
+      <div id="rapport-actions" class="rapport__actions"></div>
+    </section>
+
+    <!-- ═══════════════ CATALOGUE = COLLECTION de cartes premium ═══════════════ -->
+    <section class="collection">
+      <div class="collection__entete">
+        <h2 class="section-titre">la collection</h2>
+        <p class="rapport__sous">catalogue réel — chaque carte est un fichier présent dans <code>output/</code></p>
+      </div>
+
+      <!-- RECHERCHE en direct : filtre par intention / ensemble / mode / signature… -->
+      <div class="recherche">
+        <span class="recherche__icone" aria-hidden="true">⌕</span>
+        <input
+          id="recherche"
+          class="recherche__champ"
+          type="search"
+          spellcheck="false"
+          autocomplete="off"
+          aria-label="rechercher dans le catalogue"
+          placeholder="rechercher…  « piano », « valse », « mineur », « majeur 3/4 »" />
+        <span id="recherche-compte" class="recherche__compte"></span>
+      </div>
+
+      <div id="catalogue" class="catalogue">
+        <p class="catalogue__vide">chargement du catalogue…</p>
+      </div>
+    </section>
+
+    <footer class="pied">
+      <p>RENDU MÉCANIQUE · DÉTERMINISTE · INSTRUMENTAL — aucune voix, aucune donnée fabriquée.</p>
+      <p class="pied__iso">127.0.0.1:8200 — accès local protégé, jamais root.</p>
+    </footer>
+  </main>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

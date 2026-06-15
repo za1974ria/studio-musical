@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>STUDIO — Éditeur (Atelier Nocturne)</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Inter:wght@300;400;500&display=swap"
+    rel="stylesheet" />
+  <link rel="stylesheet" href="/static/style.css" />
+  <link rel="stylesheet" href="/static/editeur.css" />
+  <!-- VexFlow SELF-HOSTÉ (téléchargé une fois dans static/lib/, aucun CDN au runtime). -->
+  <script src="/static/lib/vexflow/vexflow.js" defer></script>
+</head>
+
+<body>
+  <div class="grain" aria-hidden="true"></div>
+  <div class="vignette" aria-hidden="true"></div>
+
+  <main class="scene">
+    <header class="hero hero--editeur">
+      <p class="hero__kicker"><a class="lien-retour" href="/">← le studio</a> · brique 1</p>
+      <h1 class="hero__title">ÉDITEUR</h1>
+      <p class="hero__subtitle">
+        cliquez le clavier&nbsp;· les notes se posent sur la portée&nbsp;· le studio les joue
+      </p>
+      <p class="editeur__perimetre">
+        une seule voix · toutes des noires · pas d'accords — les durées et voix multiples viendront ensuite
+      </p>
+    </header>
+
+    <!-- ═══════════════ PORTÉE (VexFlow self-hosté) ═══════════════ -->
+    <section class="editeur-bloc">
+      <h2 class="section-titre">la portée</h2>
+      <div id="portee" class="portee" aria-label="portée musicale"></div>
+      <p id="portee-erreur" class="atelier__erreur" hidden></p>
+      <p id="sequence-texte" class="sequence-texte">aucune note — cliquez le clavier ci-dessous.</p>
+    </section>
+
+    <!-- ═══════════════ CLAVIER PIANO CLIQUABLE (C4–B5) ═══════════════ -->
+    <section class="editeur-bloc">
+      <h2 class="section-titre">le clavier</h2>
+      <div id="clavier" class="clavier" role="group" aria-label="clavier piano deux octaves (Do4 à Si5)"></div>
+    </section>
+
+    <!-- ═══════════════ ACTIONS ═══════════════ -->
+    <section class="editeur-bloc">
+      <form id="form-editeur" class="atelier" autocomplete="off">
+        <div class="atelier__ligne">
+          <input id="editeur-nom" class="atelier__nom" type="text" value="ma_melodie"
+                 spellcheck="false" aria-label="nom de la pièce"
+                 placeholder="nom (lettres, chiffres, - _)" />
+        </div>
+        <div class="editeur__boutons">
+          <button id="btn-effacer-derniere" class="bouton-discret" type="button">Effacer la dernière</button>
+          <button id="btn-tout-effacer" class="bouton-discret" type="button">Tout effacer</button>
+          <button id="btn-jouer" class="bouton-or" type="submit">
+            <span class="bouton-or__label">Jouer au studio</span>
+          </button>
+        </div>
+        <p id="editeur-erreur" class="atelier__erreur" hidden></p>
+      </form>
+
+      <!-- Indicateur HONNÊTE des phases réelles de la chaîne -->
+      <ol id="editeur-progres" class="accordage" hidden>
+        <li class="etape" data-etape="0"><span class="etape__pastille"></span><span class="etape__nom">Composition</span></li>
+        <li class="etape" data-etape="1"><span class="etape__pastille"></span><span class="etape__nom">Correction</span></li>
+        <li class="etape" data-etape="2"><span class="etape__pastille"></span><span class="etape__nom">Interprétation</span></li>
+        <li class="etape" data-etape="3"><span class="etape__pastille"></span><span class="etape__nom">Rendu</span></li>
+      </ol>
+    </section>
+
+    <!-- ═══════════════ RÉSULTAT : lecteur audio réel + PDF ═══════════════ -->
+    <section id="editeur-resultat" class="editeur-bloc" hidden>
+      <h2 class="section-titre">le rendu</h2>
+      <p id="resultat-resume" class="rapport__sous"></p>
+      <audio id="lecteur" class="lecteur" controls preload="none"></audio>
+      <div id="resultat-liens" class="editeur__boutons"></div>
+    </section>
+
+    <footer class="pied">
+      <p>RENDU MÉCANIQUE · DÉTERMINISTE · INSTRUMENTAL — la portée joue exactement les notes cliquées.</p>
+      <p class="pied__iso">127.0.0.1:8200 — accès local protégé, jamais root.</p>
+    </footer>
+  </main>
+
+  <script src="/static/editeur.js" defer></script>
+</body>
+</html>

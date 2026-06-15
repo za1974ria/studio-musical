@@ -1,0 +1,149 @@
+/* editeur.css — mini-éditeur (Brique 1). S'appuie sur les variables de style.css
+   (--or, --ivoire, --carte, …). Thème Atelier Nocturne, sobre et sombre. */
+
+.hero--editeur {
+  padding-top: 3rem;
+}
+
+.lien-retour {
+  color: var(--or);
+  text-decoration: none;
+  transition: color var(--transition);
+}
+.lien-retour:hover {
+  color: var(--or-clair);
+}
+
+.editeur__perimetre {
+  margin-top: 0.6rem;
+  font-size: 0.82rem;
+  letter-spacing: 0.04em;
+  color: var(--ivoire-faible);
+}
+
+.editeur-bloc {
+  max-width: 880px;
+  margin: 2.2rem auto;
+  padding: 0 1.2rem;
+}
+
+/* ── Portée ──────────────────────────────────────────────────────────────── */
+.portee {
+  background: var(--carte);
+  border: 1px solid var(--bord-or);
+  border-radius: 10px;
+  padding: 0.6rem 0.4rem;
+  min-height: 132px;
+  overflow-x: auto;
+}
+.portee svg {
+  display: block;
+}
+
+.sequence-texte {
+  margin-top: 0.7rem;
+  font-family: var(--sans);
+  font-size: 0.86rem;
+  letter-spacing: 0.03em;
+  color: var(--ivoire-doux);
+}
+
+/* ── Clavier piano ───────────────────────────────────────────────────────── */
+.clavier {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 0;
+  padding: 0.4rem 0.2rem 1rem;
+  user-select: none;
+}
+.touche-wrap {
+  position: relative;
+  display: inline-block;
+}
+.touche {
+  font-family: var(--sans);
+  cursor: pointer;
+  padding: 0;
+  border: none;
+}
+.touche--blanche {
+  width: 40px;
+  height: 150px;
+  background: linear-gradient(180deg, #ece6d8 0%, #cfc7b5 100%);
+  border: 1px solid #2a2a36;
+  border-radius: 0 0 5px 5px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  transition: background 120ms ease;
+}
+.touche--blanche:hover {
+  background: linear-gradient(180deg, #fff6e2 0%, var(--or-clair) 100%);
+}
+.touche--blanche:active {
+  background: var(--or-clair);
+}
+.touche__nom {
+  font-size: 0.62rem;
+  color: #5a5448;
+  margin-bottom: 6px;
+  letter-spacing: 0.02em;
+}
+.touche--noire {
+  position: absolute;
+  top: 0;
+  right: -13px;
+  z-index: 2;
+  width: 26px;
+  height: 95px;
+  background: linear-gradient(180deg, #2a2a36 0%, #0a0a0f 100%);
+  border: 1px solid #000;
+  border-radius: 0 0 4px 4px;
+  box-shadow: 0 3px 5px rgba(0, 0, 0, 0.5);
+  transition: background 120ms ease;
+}
+.touche--noire:hover {
+  background: linear-gradient(180deg, var(--or) 0%, #6e5621 100%);
+}
+.touche--noire:active {
+  background: var(--or);
+}
+
+/* ── Actions ─────────────────────────────────────────────────────────────── */
+.editeur__boutons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  align-items: center;
+  margin-top: 0.8rem;
+}
+.bouton-discret {
+  font-family: var(--sans);
+  font-size: 0.82rem;
+  letter-spacing: 0.04em;
+  color: var(--ivoire-doux);
+  background: var(--carte);
+  border: 1px solid var(--bord-or);
+  border-radius: 7px;
+  padding: 0.55rem 1rem;
+  cursor: pointer;
+  text-decoration: none;
+  transition: all var(--transition);
+}
+.bouton-discret:hover {
+  color: var(--ivoire);
+  border-color: var(--bord-or-vif);
+  background: var(--carte-haute);
+}
+
+.lecteur {
+  width: 100%;
+  margin-top: 0.6rem;
+  filter: sepia(0.25) saturate(0.85);
+}
+
+@media (max-width: 560px) {
+  .touche--blanche { width: 30px; height: 120px; }
+  .touche--noire { width: 20px; height: 74px; right: -11px; }
+}

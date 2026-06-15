@@ -1,0 +1,36 @@
+# ── Studio musical — .gitignore ──────────────────────────────────────────────
+# Principe : on versionne le CODE SOURCE et les tests ; on EXCLUT le lourd, le
+# généré (reproductible) et tout secret. Les artefacts audio/partition se
+# régénèrent par la chaîne ; le venv se reconstruit depuis requirements.txt.
+# NB : git ne supporte PAS les commentaires en fin de ligne — un seul motif par ligne.
+
+# Environnement Python (jamais versionné — reconstruit via requirements)
+venv/
+.venv/
+
+# Caches / bytecode Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Sorties générées (lourdes, reproductibles par la chaîne)
+output/
+input/
+
+# Artefacts audio / partition (où qu'ils soient)
+*.wav
+*.mid
+*.midi
+*.pdf
+*.ly
+
+# SECRETS — JAMAIS commités
+web/.studio_auth
+.env
+*.secret
+
+# Bases / journaux locaux
+*.log
+*.sqlite
+*.db

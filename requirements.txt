@@ -1,0 +1,11 @@
+music21
+mido
+pretty_midi
+numpy
+soundfile
+pyloudnorm
+fastapi
+uvicorn
+jinja2
+httpx
+python-multipart
