@@ -204,6 +204,91 @@
   filter: sepia(0.25) saturate(0.85);
 }
 
+/* ── Les voix (Brique 3 — polyphonie) ───────────────────────────────────── */
+.voix-barre {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  align-items: center;
+}
+.voix-onglets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.voix-onglet {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--bord-or);
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--carte);
+  transition: all var(--transition);
+}
+.voix-onglet--actif {
+  border-color: var(--bord-or-vif);
+  box-shadow: 0 0 0 1px var(--bord-or-vif);
+}
+.voix-onglet__sel {
+  font-family: var(--sans);
+  font-size: 0.82rem;
+  letter-spacing: 0.04em;
+  color: var(--ivoire-doux);
+  background: transparent;
+  border: 0;
+  padding: 0.5rem 0.9rem;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+.voix-onglet--actif .voix-onglet__sel {
+  color: var(--or-clair);
+}
+.voix-onglet__sel:hover { color: var(--ivoire); }
+.voix-onglet__x {
+  font-family: var(--sans);
+  font-size: 0.95rem;
+  line-height: 1;
+  color: var(--ivoire-doux);
+  background: transparent;
+  border: 0;
+  border-left: 1px solid var(--bord-or);
+  padding: 0 0.6rem;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+.voix-onglet__x:hover { color: #e0857a; background: var(--carte-haute); }
+.voix-aide {
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  color: var(--ivoire-doux);
+  margin-top: 0.7rem;
+  line-height: 1.5;
+}
+
+/* ── Portées empilées (une par voix) ────────────────────────────────────── */
+.voix-portee {
+  position: relative;
+  border-left: 2px solid transparent;
+  padding-left: 0.4rem;
+  margin-bottom: 0.3rem;
+  opacity: 0.72;
+  transition: opacity var(--transition), border-color var(--transition);
+}
+.voix-portee--actif {
+  opacity: 1;
+  border-left-color: var(--bord-or-vif);
+}
+.voix-portee__etiquette {
+  display: block;
+  font-family: var(--sans);
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ivoire-doux);
+  margin-bottom: 0.1rem;
+}
+.voix-portee--actif .voix-portee__etiquette { color: var(--or-clair); }
+
 @media (max-width: 560px) {
   .touche--blanche { width: 30px; height: 120px; }
   .touche--noire { width: 20px; height: 74px; right: -11px; }

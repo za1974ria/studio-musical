@@ -254,3 +254,157 @@ def test_e2e_melodie_rythmee_wav_reel(client):
     assert wav.exists() and wav.stat().st_size > 0, "le WAV rythmé doit exister sur disque"
     ra = client.get(f"/api/audio/{nom}", auth=AUTH)
     assert ra.status_code == 200 and ra.headers["content-type"] == "audio/wav"
+
+
+# ═══════════════════════ BRIQUE 3 — POLYPHONIE (2 à 4 voix) ═══════════════════
+def test_builder_polyphonique_deux_parts(tmp_path):
+    """2 voix [[C4,E4],[G3,C4]] -> MIDI à 2 Parts, 2 notes chacune, hauteurs exactes."""
+    from music21 import converter
+
+    voix = [
+        webapp._valider_et_normaliser_elements(["C4", "E4"]),
+        webapp._valider_et_normaliser_elements(["G3", "C4"]),
+    ]
+    dest = tmp_path / "poly.mid"
+    infos = webapp._construire_midi_polyphonique(voix, dest)
+    assert infos == {"n_voix": 2, "elements_par_voix": [2, 2]}
+    assert dest.exists() and dest.stat().st_size > 0
+
+    score = converter.parse(str(dest))
+    parts = list(score.parts)
+    assert len(parts) == 2, "un MIDI à 2 Parts (une par voix)"
+    notes_v1 = [n.nameWithOctave for n in parts[0].recurse().notes]
+    notes_v2 = [n.nameWithOctave for n in parts[1].recurse().notes]
+    assert notes_v1 == ["C4", "E4"]
+    assert notes_v2 == ["G3", "C4"]
+
+
+def test_builder_polyphonique_voix_brique2_durees(tmp_path):
+    """Une voix peut être au format Brique 2 (durées variées + silence)."""
+    from music21 import converter
+
+    voix = [
+        webapp._valider_et_normaliser_elements([
+            {"note": "C4", "duree": "blanche"},
+            {"note": "rest", "duree": "noire"},
+        ]),
+        webapp._valider_et_normaliser_elements(["G3", "C4"]),
+    ]
+    dest = tmp_path / "poly2.mid"
+    infos = webapp._construire_midi_polyphonique(voix, dest)
+    assert infos["n_voix"] == 2 and infos["elements_par_voix"] == [2, 2]
+    parts = list(converter.parse(str(dest)).parts)
+    assert len(parts) == 2
+    # Voix 1 : blanche (2.0) puis un silence (rest).
+    ev1 = list(parts[0].recurse().notesAndRests)[:2]
+    assert float(ev1[0].quarterLength) == 2.0 and not ev1[0].isRest
+    assert ev1[1].isRest
+
+
+def test_polyphonie_une_seule_voix_422(client):
+    """Format multi avec UNE seule voix -> 422 (utiliser `notes`)."""
+    r = client.post("/api/editeur/composer", auth=AUTH,
+                    json={"voix": [["C4", "E4"]], "nom": "test_poly_1voix"})
+    assert r.status_code == 422, r.text
+    assert "2" in str(r.json()["detail"]) and "4" in str(r.json()["detail"])
+
+
+def test_polyphonie_cinq_voix_422(client):
+    """5 voix -> 422 (max 4)."""
+    cinq = [["C4"], ["E4"], ["G4"], ["B4"], ["D5"]]
+    r = client.post("/api/editeur/composer", auth=AUTH,
+                    json={"voix": cinq, "nom": "test_poly_5voix"})
+    assert r.status_code == 422, r.text
+
+
+def test_polyphonie_voix_vide_422(client):
+    """Une voix vide -> 422 en précisant QUELLE voix (2e ici)."""
+    r = client.post("/api/editeur/composer", auth=AUTH,
+                    json={"voix": [["C4", "E4"], []], "nom": "test_poly_vide"})
+    assert r.status_code == 422, r.text
+    detail = r.json()["detail"]
+    assert detail["voix"] == 2  # 1-indexée
+
+
+def test_polyphonie_element_invalide_indique_la_voix_422(client):
+    """Un élément invalide dans la voix 2 -> 422 + numéro de voix + détail Brique 2."""
+    nom = "test_poly_invalide"
+    wav = OUTPUT / f"{nom}_master.wav"
+    midi = INPUT / f"{nom}.mid"
+    for f in (wav, midi):
+        if f.exists():
+            f.unlink()
+
+    r = client.post("/api/editeur/composer", auth=AUTH, json={
+        "voix": [["C4", "E4"], ["G3", "H9"]],  # "H9" invalide dans la voix 2
+        "nom": nom,
+    })
+    assert r.status_code == 422, r.text
+    detail = r.json()["detail"]
+    assert detail["voix"] == 2
+    # Le détail Brique 2 EXACT (note refusée) est remonté tel quel.
+    assert detail["detail"]["notes_refusees"] == ["H9"]
+    # AUCUNE compo lancée.
+    assert not wav.exists() and not midi.exists()
+
+
+def test_polyphonie_notes_et_voix_exclusifs_422(client):
+    """Fournir `notes` ET `voix` -> 422 (jamais deviné)."""
+    r = client.post("/api/editeur/composer", auth=AUTH, json={
+        "notes": ["C4"], "voix": [["C4"], ["E4"]], "nom": "test_poly_exclu",
+    })
+    assert r.status_code == 422, r.text
+
+
+def test_retrocompat_brique1_et_2_restent_une_voix(client):
+    """Les formats Brique 1 ET Brique 2 (`notes`) restent acceptés = 1 voix."""
+    # Brique 1 (chaînes).
+    r1 = client.post("/api/editeur/composer", auth=AUTH,
+                     json={"notes": ["C4", "E4"], "nom": "test_retro_b1"})
+    assert r1.status_code == 200, r1.text
+    assert r1.json()["format"] == "brique1"
+    assert "n_voix" not in r1.json()  # mono : pas de champ polyphonie
+
+    # Brique 2 (objets).
+    r2 = client.post("/api/editeur/composer", auth=AUTH, json={
+        "notes": [{"note": "C4", "duree": "blanche"}], "nom": "test_retro_b2"})
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["format"] == "brique2"
+    assert "n_voix" not in r2.json()
+
+
+def test_e2e_polyphonie_wav_reel_mixe(client):
+    """POST 2 voix -> un master.wav RÉEL (taille > 0) mixant les 2 voix.
+
+    Le rendu passe par la chaîne EXISTANTE (importateur -> studio.render) qui
+    dispatche chaque Part en stem puis les MIXE dans un seul master. On vérifie
+    le fait réel : master présent + non vide + servi en audio/wav, et que
+    l'inspection a bien LU 2 voix dans le MIDI produit.
+    """
+    nom = "test_poly_e2e"
+    for suf in ("_master.wav", "_interprete_master.wav", "_corrige_master.wav"):
+        f = OUTPUT / f"{nom}{suf}"
+        if f.exists():
+            f.unlink()
+
+    r = client.post("/api/editeur/composer", auth=AUTH, json={
+        "nom": nom,
+        "voix": [
+            [{"note": "C4", "duree": "blanche"}, {"note": "E4", "duree": "blanche"}],
+            [{"note": "G3", "duree": "ronde"}],
+        ],
+    })
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["format"] == "brique3"
+    assert data["n_voix"] == 2
+    assert data["elements_par_voix"] == [2, 1]
+    assert data["n_notes"] == 3
+    assert data["master_nom"] == nom
+    # L'inspection RELIT le MIDI produit : 2 voix réellement présentes.
+    assert data["inspection"]["voix"] == 2
+
+    wav = OUTPUT / f"{nom}_master.wav"
+    assert wav.exists() and wav.stat().st_size > 0, "le master polyphonique doit exister"
+    ra = client.get(f"/api/audio/{nom}", auth=AUTH)
+    assert ra.status_code == 200 and ra.headers["content-type"] == "audio/wav"

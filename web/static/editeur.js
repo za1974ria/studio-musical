@@ -1,18 +1,19 @@
-/* editeur.js — mini-éditeur monophonique à DURÉES VARIÉES + silences (Brique 2).
+/* editeur.js — éditeur clavier : 1 voix (Brique 1/2) OU 2 à 4 voix simultanées (Brique 3).
  *
  * Palette de durées + toggle pointée + bouton silence -> chaque clic clavier pose
- * un élément {note, duree}. La portée VexFlow (self-hostée) affiche la BONNE
- * figure rythmique (durées + silences). POST /api/editeur/composer -> audio réel.
+ * un élément {note, duree} dans la VOIX ACTIVE. Le clavier unique est réutilisé :
+ * on choisit la voix à éditer dans la barre « les voix ». La portée VexFlow
+ * (self-hostée) affiche CHAQUE voix sur sa propre portée, empilées. POST
+ * /api/editeur/composer -> audio réel mixé par la chaîne du studio.
  *
- * HONNÊTETÉ : aucune génération simulée. L'indicateur reflète les phases réelles
- * de la chaîne ; une erreur backend est affichée telle quelle (jamais masquée).
+ * Routage HONNÊTE : 1 seule voix -> on envoie `notes` (rétrocompat Brique 1/2,
+ * comportement identique) ; 2 à 4 voix -> on envoie `voix`. Aucune génération
+ * simulée ; une erreur backend est affichée telle quelle (jamais masquée).
  */
 (() => {
   "use strict";
 
   // Vocabulaire FERMÉ des durées — DOIT correspondre à DUREES côté backend.
-  // vf = code VexFlow ; ql = quarterLength ; dot = note pointée ; dotBase = base
-  // pointable (les variantes pointées valides sont blanche./noire./croche.).
   const FIGURES = {
     "ronde":    { vf: "w",  ql: 4.0 },
     "blanche":  { vf: "h",  ql: 2.0,  dotBase: "blanche." },
@@ -24,8 +25,14 @@
     "double":   { vf: "16", ql: 0.25 },
   };
 
-  // Séquence d'éléments {note, duree} ; note = "C4"… ou "rest" (silence).
-  const sequence = [];
+  const VOIX_MIN = 2;   // bornes polyphonie — alignées sur le backend
+  const VOIX_MAX = 4;
+
+  // État : liste de voix, chacune une séquence d'éléments {note, duree}.
+  // On démarre à UNE voix : tant qu'il n'y en a qu'une, on reste en mode mono
+  // (envoi `notes`, exactement comme Brique 1/2). Ajouter une voix -> polyphonie.
+  const voix = [[]];
+  let voixActive = 0;
   let dureeBase = "noire"; // base sélectionnée dans la palette
   let pointee = false;     // toggle pointée
 
@@ -37,9 +44,11 @@
   const erreur = $("editeur-erreur");
   const progres = $("editeur-progres");
   const resultat = $("editeur-resultat");
+  const voixOnglets = $("voix-onglets");
 
-  // Durée effective = base (+ « . » si pointée applicable). ronde/double ne sont
-  // PAS pointables (pas de variante dans le vocabulaire) -> pointée ignorée.
+  const seqActive = () => voix[voixActive];
+
+  // Durée effective = base (+ « . » si pointée applicable).
   function dureeActive() {
     const base = FIGURES[dureeBase];
     if (pointee && base.dotBase) return base.dotBase;
@@ -90,23 +99,79 @@
   }
 
   function ajouter(note) {
-    sequence.push({ note, duree: dureeActive() });
+    seqActive().push({ note, duree: dureeActive() });
     rafraichir();
   }
 
   function ajouterSilence() {
-    sequence.push({ note: "rest", duree: dureeActive() });
+    seqActive().push({ note: "rest", duree: dureeActive() });
     rafraichir();
   }
 
   function effacerDerniere() {
-    sequence.pop();
+    seqActive().pop();
     rafraichir();
   }
 
   function toutEffacer() {
-    sequence.length = 0;
+    seqActive().length = 0; // n'efface QUE la voix active
     rafraichir();
+  }
+
+  // ── Gestion des voix (Brique 3) ──────────────────────────────────────────────
+  function ajouterVoix() {
+    if (voix.length >= VOIX_MAX) return;
+    voix.push([]);
+    voixActive = voix.length - 1; // on bascule sur la nouvelle voix
+    rafraichir();
+  }
+
+  function supprimerVoix(i) {
+    if (voix.length <= 1) return; // on garde toujours au moins 1 voix
+    voix.splice(i, 1);
+    if (voixActive >= voix.length) voixActive = voix.length - 1;
+    rafraichir();
+  }
+
+  function selectVoix(i) {
+    voixActive = i;
+    rafraichir();
+  }
+
+  function majOnglets() {
+    voixOnglets.innerHTML = "";
+    voix.forEach((seq, i) => {
+      const chip = document.createElement("div");
+      chip.className = "voix-onglet" + (i === voixActive ? " voix-onglet--actif" : "");
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "voix-onglet__sel";
+      btn.textContent = `Voix ${i + 1} · ${seq.length}`;
+      btn.setAttribute("aria-pressed", String(i === voixActive));
+      btn.addEventListener("click", () => selectVoix(i));
+      chip.appendChild(btn);
+
+      // Bouton supprimer : visible seulement s'il reste plus d'une voix.
+      if (voix.length > 1) {
+        const x = document.createElement("button");
+        x.type = "button";
+        x.className = "voix-onglet__x";
+        x.textContent = "×";
+        x.setAttribute("aria-label", `supprimer la voix ${i + 1}`);
+        x.addEventListener("click", (e) => {
+          e.stopPropagation();
+          supprimerVoix(i);
+        });
+        chip.appendChild(x);
+      }
+      voixOnglets.appendChild(chip);
+    });
+
+    const btnAjout = $("btn-ajouter-voix");
+    btnAjout.disabled = voix.length >= VOIX_MAX;
+    btnAjout.textContent =
+      voix.length >= VOIX_MAX ? `maximum ${VOIX_MAX} voix` : "+ ajouter une voix";
   }
 
   // ── Palette de durées ───────────────────────────────────────────────────────
@@ -122,27 +187,32 @@
   }
 
   function rafraichir() {
-    const n = sequence.length;
+    const seq = seqActive();
+    const n = seq.length;
+    const prefixe = voix.length > 1 ? `voix ${voixActive + 1} — ` : "";
     if (n === 0) {
-      sequenceTexte.textContent = "aucun élément — choisissez une durée puis cliquez le clavier.";
+      sequenceTexte.textContent =
+        `${prefixe}aucun élément — choisissez une durée puis cliquez le clavier.`;
     } else {
-      const apercu = sequence
+      const apercu = seq
         .map((el) => (el.note === "rest" ? `⌿${el.duree}` : `${el.note}/${el.duree}`))
         .join("  ");
-      sequenceTexte.textContent = `${n} élément${n > 1 ? "s" : ""} : ${apercu}`;
+      sequenceTexte.textContent = `${prefixe}${n} élément${n > 1 ? "s" : ""} : ${apercu}`;
     }
+    majOnglets();
     majPalette();
     dessinerPortee();
   }
 
   // ── Portée VexFlow (self-hostée) ────────────────────────────────────────────
-  function elementVersStaveNote(VF, el) {
+  function elementVersStaveNote(VF, el, actif) {
     const fig = FIGURES[el.duree];
     const codeDot = fig.dot ? "d" : "";
+    const couleur = actif ? "#ece6d8" : "#9c958475"; // voix inactive : estompée
     if (el.note === "rest") {
       const sn = new VF.StaveNote({ keys: ["b/4"], duration: `${fig.vf}${codeDot}r` });
       if (fig.dot) VF.Dot.buildAndAttach([sn], { all: true });
-      sn.setStyle({ fillStyle: "#b8b0a0", strokeStyle: "#b8b0a0" });
+      sn.setStyle({ fillStyle: actif ? "#b8b0a0" : "#9c958475", strokeStyle: actif ? "#b8b0a0" : "#9c958475" });
       return sn;
     }
     const m = /^([A-G])(#|b)?([2-6])$/.exec(el.note);
@@ -150,8 +220,44 @@
     const sn = new VF.StaveNote({ keys: [key], duration: `${fig.vf}${codeDot}`, clef: "treble" });
     if (m[2]) sn.addModifier(new VF.Accidental(m[2]), 0);
     if (fig.dot) VF.Dot.buildAndAttach([sn], { all: true });
-    sn.setStyle({ fillStyle: "#ece6d8", strokeStyle: "#ece6d8" });
+    sn.setStyle({ fillStyle: couleur, strokeStyle: couleur });
     return sn;
+  }
+
+  // Dessine UNE voix (potentiellement multi-rangées) dans un conteneur dédié.
+  function dessinerUneVoix(cible, sequenceVoix, actif) {
+    const VF = Vex.Flow;
+    const largeur = Math.max(360, cible.clientWidth || porteeDiv.clientWidth || 760);
+    const PAR_RANGEE = 8;
+    const rangees = [];
+    for (let i = 0; i < sequenceVoix.length; i += PAR_RANGEE) {
+      rangees.push(sequenceVoix.slice(i, i + PAR_RANGEE));
+    }
+    if (rangees.length === 0) rangees.push([]); // portée vide, mais réelle
+
+    const H = 116;
+    const renderer = new VF.Renderer(cible, VF.Renderer.Backends.SVG);
+    renderer.resize(largeur, H * rangees.length + 16);
+    const ctx = renderer.getContext();
+    ctx.setFillStyle("#b8b0a0");
+    ctx.setStrokeStyle("#7d7768");
+
+    rangees.forEach((rangee, idx) => {
+      const stave = new VF.Stave(8, idx * H + 8, largeur - 24);
+      stave.addClef("treble");
+      if (idx === 0) stave.addTimeSignature("4/4");
+      stave.setContext(ctx).draw();
+      if (rangee.length === 0) return;
+      const notes = rangee.map((el) => elementVersStaveNote(VF, el, actif));
+      const totalQl = rangee.reduce((s, el) => s + FIGURES[el.duree].ql, 0);
+      const v = new VF.Voice({
+        num_beats: Math.max(1, Math.ceil(totalQl)),
+        beat_value: 4,
+      }).setMode(VF.Voice.Mode.SOFT);
+      v.addTickables(notes);
+      new VF.Formatter().joinVoices([v]).format([v], largeur - 110);
+      v.draw(ctx, stave);
+    });
   }
 
   function dessinerPortee() {
@@ -165,37 +271,20 @@
         "Vérifiez que le fichier est bien présent côté serveur.";
       return;
     }
-    const VF = Vex.Flow;
-    const largeur = Math.max(360, porteeDiv.clientWidth || 760);
-    const PAR_RANGEE = 8;
-    const rangees = [];
-    for (let i = 0; i < sequence.length; i += PAR_RANGEE) {
-      rangees.push(sequence.slice(i, i + PAR_RANGEE));
-    }
-    if (rangees.length === 0) rangees.push([]); // portée vide, mais réelle
-
-    const H = 116;
-    const renderer = new VF.Renderer(porteeDiv, VF.Renderer.Backends.SVG);
-    renderer.resize(largeur, H * rangees.length + 16);
-    const ctx = renderer.getContext();
-    ctx.setFillStyle("#b8b0a0");
-    ctx.setStrokeStyle("#7d7768");
-
-    rangees.forEach((rangee, idx) => {
-      const stave = new VF.Stave(8, idx * H + 8, largeur - 24);
-      stave.addClef("treble");
-      if (idx === 0) stave.addTimeSignature("4/4");
-      stave.setContext(ctx).draw();
-      if (rangee.length === 0) return;
-      const notes = rangee.map((el) => elementVersStaveNote(VF, el));
-      const totalQl = rangee.reduce((s, el) => s + FIGURES[el.duree].ql, 0);
-      const voix = new VF.Voice({
-        num_beats: Math.max(1, Math.ceil(totalQl)),
-        beat_value: 4,
-      }).setMode(VF.Voice.Mode.SOFT);
-      voix.addTickables(notes);
-      new VF.Formatter().joinVoices([voix]).format([voix], largeur - 110);
-      voix.draw(ctx, stave);
+    // Une portée PAR voix, empilées (la voix active est mise en avant).
+    voix.forEach((seq, i) => {
+      const bloc = document.createElement("div");
+      bloc.className = "voix-portee" + (i === voixActive ? " voix-portee--actif" : "");
+      if (voix.length > 1) {
+        const etiq = document.createElement("span");
+        etiq.className = "voix-portee__etiquette";
+        etiq.textContent = `Voix ${i + 1}`;
+        bloc.appendChild(etiq);
+      }
+      const cible = document.createElement("div");
+      bloc.appendChild(cible);
+      porteeDiv.appendChild(bloc);
+      dessinerUneVoix(cible, seq, i === voixActive);
     });
   }
 
@@ -212,21 +301,47 @@
     erreur.textContent = msg;
   }
 
+  // Décode le détail backend, y compris la forme enveloppée multi-voix
+  // {message, voix, detail:{...}} (Brique 3) en plus des formes Brique 1/2.
   function detailErreur(data, status) {
     const d = data && data.detail;
+    return decoderDetail(d, status);
+  }
+
+  function decoderDetail(d, status) {
     if (d && typeof d === "object") {
+      if (typeof d.voix === "number" && d.detail) {
+        // Erreur d'une voix précise : on préfixe « Voix N : » + détail interne.
+        return `Voix ${d.voix} : ${decoderDetail(d.detail, status)}`;
+      }
+      if (typeof d.voix === "number" && d.message) {
+        return `Voix ${d.voix} : ${d.message}`;
+      }
       if (Array.isArray(d.elements_refuses)) {
-        const liste = d.elements_refuses
-          .map((e) => `${e.note}/${e.duree}`)
-          .join(", ");
+        const liste = d.elements_refuses.map((e) => `${e.note}/${e.duree}`).join(", ");
         return `${d.message} Refusés : ${liste}`;
       }
       if (Array.isArray(d.notes_refusees)) {
         return `${d.message} Refusées : ${d.notes_refusees.join(", ")}`;
       }
+      if (typeof d.message === "string") return d.message;
     }
     if (typeof d === "string") return d;
     return `Erreur serveur (HTTP ${status}).`;
+  }
+
+  // Construit le corps de requête selon le nombre de voix (routage honnête).
+  function corpsRequete(nom) {
+    if (voix.length === 1) {
+      // Mode mono : exactement comme Brique 1/2 (champ `notes`).
+      return { notes: voix[0], nom };
+    }
+    // Mode polyphonie : 2 à 4 voix simultanées (champ `voix`).
+    return { voix, nom };
+  }
+
+  function totalElements() {
+    return voix.reduce((s, v) => s + v.length, 0);
   }
 
   async function jouerAuStudio(ev) {
@@ -234,9 +349,17 @@
     erreur.hidden = true;
     resultat.hidden = true;
 
-    if (sequence.length === 0) {
-      afficherErreur("Mélodie vide — posez au moins une note avant de jouer.");
+    if (totalElements() === 0) {
+      afficherErreur("Tout est vide — posez au moins une note avant de jouer.");
       return;
+    }
+    // En polyphonie, une voix vide sera refusée par le backend ; on prévient tôt.
+    if (voix.length > 1) {
+      const vide = voix.findIndex((v) => v.length === 0);
+      if (vide !== -1) {
+        afficherErreur(`La voix ${vide + 1} est vide — ajoutez-y au moins une note ou supprimez-la.`);
+        return;
+      }
     }
     const nom = ($("editeur-nom").value || "").trim();
 
@@ -246,8 +369,7 @@
       const rep = await fetch("/api/editeur/composer", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        // Format Brique 2 : liste d'objets {note, duree}.
-        body: JSON.stringify({ notes: sequence, nom }),
+        body: JSON.stringify(corpsRequete(nom)),
       });
       let data = null;
       try {
@@ -274,9 +396,13 @@
     const lecteur = $("lecteur");
 
     const duree = data.duree_s != null ? `${data.duree_s} s` : "durée inconnue";
+    const partieVoix =
+      data.n_voix != null
+        ? `${data.n_voix} voix mixées (${data.elements_par_voix.join(" + ")} éléments), `
+        : "";
     resume.textContent =
-      `« ${data.nom} » — ${data.n_notes} éléments, ${duree}. ` +
-      `Vous entendez exactement le rythme posé (version brute).`;
+      `« ${data.nom} » — ${partieVoix}${data.n_notes} éléments au total, ${duree}. ` +
+      `Vous entendez exactement ce qui a été posé (version brute).`;
 
     lecteur.src = `/api/audio/${encodeURIComponent(data.master_nom)}`;
     lecteur.hidden = false;
@@ -322,6 +448,7 @@
     $("btn-silence").addEventListener("click", ajouterSilence);
     $("btn-effacer-derniere").addEventListener("click", effacerDerniere);
     $("btn-tout-effacer").addEventListener("click", toutEffacer);
+    $("btn-ajouter-voix").addEventListener("click", ajouterVoix);
     $("form-editeur").addEventListener("submit", jouerAuStudio);
     window.addEventListener("resize", dessinerPortee);
 

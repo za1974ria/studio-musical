@@ -300,17 +300,24 @@ class DemandeComposition(BaseModel):
 
 
 class DemandeEditeur(BaseModel):
-    """Mélodie MONOPHONIQUE de l'éditeur. Deux formats acceptés (rétrocompat) :
+    """Demande de l'éditeur. TROIS formats acceptés (rétrocompat totale) :
 
-      - Brique 1 : liste de chaînes scientifiques (ex. ["C4", "E4", "G4"]) —
+      - Brique 1 : `notes` = liste de chaînes scientifiques (ex. ["C4", "E4"]) —
         interprétées comme des NOIRES.
-      - Brique 2 : liste d'objets {note, duree}, où `note` est une note
+      - Brique 2 : `notes` = liste d'objets {note, duree}, où `note` est une note
         scientifique ou "rest" (silence), et `duree` ∈ DUREES
         (ex. [{"note": "C4", "duree": "blanche"}, {"note": "rest", "duree": "noire"}]).
+      - Brique 3 : `voix` = liste de 2 à 4 voix simultanées, chaque voix étant
+        elle-même une liste au format Brique 1 OU Brique 2
+        (ex. {"voix": [["C4", "E4"], [{"note": "G3", "duree": "blanche"}]]}).
+        Toutes les voix partagent le même timbre (l'instrument arrive en Brique 4).
 
-    `notes` reste le nom du champ dans les deux cas (un seul point d'entrée).
+    `notes` (1 voix) et `voix` (multi-voix) sont mutuellement exclusifs. Si les deux
+    sont fournis -> 422 (jamais deviné). `notes` reste optionnel pour permettre une
+    demande purement `voix` ; le endpoint déclare 422 si AUCUN des deux n'est fourni.
     """
-    notes: List[Any]
+    notes: Optional[List[Any]] = None
+    voix: Optional[List[List[Any]]] = None
     nom: str
 
 
@@ -431,6 +438,91 @@ def _valider_et_normaliser_elements(items: List[Any]) -> List[Dict[str, str]]:
     return elements
 
 
+# Limites STRICTES de la polyphonie (Brique 3). Hors bornes -> 422, jamais forcé.
+VOIX_MIN = 2
+VOIX_MAX = 4
+
+
+def _valider_voix(voix: List[Any]) -> List[List[Dict[str, str]]]:
+    """Valide une demande MULTI-VOIX (Brique 3) et renvoie les voix normalisées.
+
+    `voix` = liste de 2 à 4 listes ; CHAQUE voix est validée par la logique
+    Brique 2 RÉUTILISÉE (`_valider_et_normaliser_elements`) — aucune duplication.
+    Refus (422) avec le détail EXACT, AUCUNE compo lancée, pour :
+      - nombre de voix hors [2, 4] (1 seule, 5+, ou type non-liste) ;
+      - voix vide ou contenant un élément invalide -> on indique QUELLE voix
+        (`voix` 1-indexée) et on remonte le détail Brique 2 de l'élément fautif.
+    """
+    if not isinstance(voix, list):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Polyphonie : `voix` doit être une liste de {VOIX_MIN} à {VOIX_MAX} voix.",
+        )
+    n = len(voix)
+    if n < VOIX_MIN or n > VOIX_MAX:
+        raise HTTPException(
+            status_code=422,
+            detail=(f"Polyphonie : {VOIX_MIN} à {VOIX_MAX} voix attendues "
+                    f"(reçu {n}). Une seule voix -> utilisez `notes`."),
+        )
+    voix_normalisees: List[List[Dict[str, str]]] = []
+    for i, elements in enumerate(voix):
+        numero = i + 1  # 1-indexé pour l'utilisateur
+        if not isinstance(elements, list):
+            raise HTTPException(
+                status_code=422,
+                detail={"message": f"Voix {numero} invalide : attendu une liste d'éléments.",
+                        "voix": numero},
+            )
+        try:
+            # RÉUTILISE la validation Brique 2 (vide / note / durée / format mélangé).
+            normalisee = _valider_et_normaliser_elements(elements)
+        except HTTPException as exc:
+            # On enveloppe le détail Brique 2 EXACT en précisant QUELLE voix.
+            raise HTTPException(
+                status_code=422,
+                detail={"message": f"Voix {numero} refusée.", "voix": numero,
+                        "detail": exc.detail},
+            ) from exc
+        voix_normalisees.append(normalisee)
+    return voix_normalisees
+
+
+def _construire_midi_polyphonique(voix: List[List[Dict[str, str]]], dest: Path) -> Dict:
+    """Construit un flux music21 POLYPHONIQUE (Brique 3) : une Part PAR voix, toutes
+    dans un seul Score, exporté en UN MIDI multipiste vers `dest`.
+
+    `voix` = liste de listes d'éléments {note, duree} DÉJÀ validés (Brique 2). Chaque
+    voix devient une `stream.Part` indépendante (même tempo/mesure, MÊME timbre) ;
+    le Score regroupe toutes les Parts -> MIDI multipiste mixé en aval par la chaîne
+    existante (dispatcher.split -> pupitre.render -> chef.mix). Aucune hauteur ni
+    durée inventée (quarterLength tiré de DUREES, bémol « b » -> « - » music21).
+    Retourne {n_voix, elements_par_voix} (faits réels, comptés depuis les données).
+    """
+    from music21 import stream, note as m21note, tempo as m21tempo, meter
+
+    partition = stream.Score()
+    elements_par_voix: List[int] = []
+    for elements in voix:
+        partie = stream.Part()
+        partie.append(m21tempo.MetronomeMark(number=EDITEUR_TEMPO))
+        partie.append(meter.TimeSignature("4/4"))
+        for el in elements:
+            ql = DUREES[el["duree"]]
+            nom_note = el["note"]
+            if nom_note == "rest":
+                evenement = m21note.Rest()
+            else:
+                evenement = m21note.Note(nom_note.replace("b", "-"))
+            evenement.quarterLength = ql
+            partie.append(evenement)
+        partition.insert(0, partie)
+        elements_par_voix.append(len(elements))
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    partition.write("midi", fp=str(dest))
+    return {"n_voix": len(voix), "elements_par_voix": elements_par_voix}
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 #  ENDPOINTS
 # ══════════════════════════════════════════════════════════════════════════════
@@ -493,34 +585,61 @@ def page_editeur(request: Request, _: str = Depends(exiger_auth)) -> HTMLRespons
 
 @app.post("/api/editeur/composer")
 def api_editeur_composer(demande: DemandeEditeur, _: str = Depends(exiger_auth)) -> Dict:
-    """Rend une mélodie MONOPHONIQUE de l'éditeur via la chaîne EXISTANTE.
+    """Rend une mélodie de l'éditeur via la chaîne EXISTANTE (1 voix OU polyphonie).
 
-    Accepte les DEUX formats (rétrocompat) : chaînes "C4" (Brique 1, noires) ou
-    objets {note, duree} avec silences (Brique 2). Étapes : valide le nom + chaque
-    élément (note + durée, vocabulaire fermé) -> construit le MIDI via le bon
-    builder -> `importateur.importer` (jouer + correcteur + chef, rendu réel) ->
-    renvoie le rapport RÉEL. Élément invalide => 422 + liste exacte des refusés,
-    AUCUNE compo lancée. Échec d'étape déclaré (jamais de faux succès).
+    Accepte TROIS formats (rétrocompat) : `notes` = chaînes "C4" (Brique 1, noires)
+    ou objets {note, duree} avec silences (Brique 2) -> 1 voix ; `voix` = 2 à 4 voix
+    simultanées (Brique 3), chacune au format Brique 1/2. Étapes : valide le nom +
+    chaque élément (note + durée, vocabulaire fermé) -> construit le MIDI via le bon
+    builder (mono/rythme/polyphonique) -> `importateur.importer` (jouer + correcteur
+    + chef, rendu réel ; la chaîne MIXE toutes les Parts dans le master.wav) ->
+    renvoie le rapport RÉEL. Élément/voix invalide => 422 + détail exact (quelle
+    voix, quel élément), AUCUNE compo lancée. Échec d'étape déclaré (jamais de faux
+    succès).
     """
     nom = _valider_nom(demande.nom.strip())
 
-    items = list(demande.notes or [])
-    # Routage : format Brique 1 (toutes chaînes) -> builder noires ; sinon rythmé.
-    format_ancien = bool(items) and all(isinstance(it, str) for it in items)
-
-    # Validation STRICTE (note + durée) AVANT toute écriture. 422 si un refus.
-    elements = _valider_et_normaliser_elements(items)
+    # ── Routage de format. `notes` (1 voix) et `voix` (multi) sont EXCLUSIFS.
+    multivoix = demande.voix is not None
+    if multivoix and demande.notes is not None:
+        raise HTTPException(
+            status_code=422,
+            detail="Envoyez SOIT `notes` (1 voix), SOIT `voix` (2–4 voix), pas les deux.",
+        )
 
     INPUT.mkdir(parents=True, exist_ok=True)
     midi_path = INPUT / f"{nom}.mid"
-    try:
-        if format_ancien:
-            # Brique 1 intacte : on garde _construire_midi_monophonique (noires).
-            n_ecrites = _construire_midi_monophonique([el["note"] for el in elements], midi_path)
-        else:
-            n_ecrites = _construire_midi_rythme(elements, midi_path)
-    except Exception as exc:  # noqa: BLE001 — échec de construction déclaré tel quel
-        raise HTTPException(status_code=500, detail=f"Construction MIDI impossible : {exc}") from exc
+
+    # Valeurs renseignées selon la branche (mono vs poly), pour le rapport final.
+    elements: List[Dict[str, str]] = []
+    voix_normalisees: List[List[Dict[str, str]]] = []
+    format_ancien = False
+
+    if multivoix:
+        # Brique 3 : validation STRICTE des 2–4 voix AVANT toute écriture (422 sinon).
+        voix_normalisees = _valider_voix(demande.voix)
+        format_label = "brique3"
+        try:
+            infos = _construire_midi_polyphonique(voix_normalisees, midi_path)
+        except Exception as exc:  # noqa: BLE001 — échec de construction déclaré tel quel
+            raise HTTPException(status_code=500, detail=f"Construction MIDI impossible : {exc}") from exc
+        n_ecrites = sum(infos["elements_par_voix"])
+    else:
+        items = list(demande.notes or [])
+        # Routage : format Brique 1 (toutes chaînes) -> builder noires ; sinon rythmé.
+        format_ancien = bool(items) and all(isinstance(it, str) for it in items)
+
+        # Validation STRICTE (note + durée) AVANT toute écriture. 422 si un refus.
+        elements = _valider_et_normaliser_elements(items)
+        format_label = "brique1" if format_ancien else "brique2"
+        try:
+            if format_ancien:
+                # Brique 1 intacte : on garde _construire_midi_monophonique (noires).
+                n_ecrites = _construire_midi_monophonique([el["note"] for el in elements], midi_path)
+            else:
+                n_ecrites = _construire_midi_rythme(elements, midi_path)
+        except Exception as exc:  # noqa: BLE001 — échec de construction déclaré tel quel
+            raise HTTPException(status_code=500, detail=f"Construction MIDI impossible : {exc}") from exc
 
     # ── Chaîne EXISTANTE : import = jouer (brut, hauteurs EXACTES) + correcteur + chef
     try:
@@ -537,7 +656,11 @@ def api_editeur_composer(demande: DemandeEditeur, _: str = Depends(exiger_auth))
     # La version BRUTE rejoue EXACTEMENT les notes cliquées (master_nom = <nom>) ;
     # c'est elle que sert /api/audio/{nom}. L'interprétée (vélocités vivantes, 0
     # hauteur changée) reste disponible sous <nom>_interprete.
-    intention_web = f"mélodie clavier ({n_ecrites} éléments) — éditeur"
+    if multivoix:
+        intention_web = (f"polyphonie clavier ({len(voix_normalisees)} voix, "
+                         f"{n_ecrites} éléments) — éditeur")
+    else:
+        intention_web = f"mélodie clavier ({n_ecrites} éléments) — éditeur"
     for master in (nom, f"{nom}_interprete", f"{nom}_corrige"):
         if (OUTPUT / f"{master}_master.wav").exists():
             _enregistrer_intention(master, intention_web)
@@ -550,11 +673,12 @@ def api_editeur_composer(demande: DemandeEditeur, _: str = Depends(exiger_auth))
             "a_pdf": (OUTPUT / f"{base}_partition.pdf").exists(),
         }
 
-    return {
+    rapport_web = {
         "nom": nom,
         "n_notes": n_ecrites,
-        "elements": elements,
-        "format": "brique1" if format_ancien else "brique2",
+        # `elements` (1 voix) OU `voix` (multi) : on expose la donnée RÉELLE construite.
+        "elements": [el for voix in voix_normalisees for el in voix] if multivoix else elements,
+        "format": format_label,
         "intention": intention_web,
         "midi": str(midi_path.resolve()),
         # master_nom = version brute : on entend EXACTEMENT ce qui a été cliqué.
@@ -567,6 +691,12 @@ def api_editeur_composer(demande: DemandeEditeur, _: str = Depends(exiger_auth))
             "interpretee": _carte(versions["interpretee"]),
         },
     }
+    if multivoix:
+        # Faits réels de la polyphonie : nb de voix + éléments par voix + voix normalisées.
+        rapport_web["n_voix"] = len(voix_normalisees)
+        rapport_web["elements_par_voix"] = [len(v) for v in voix_normalisees]
+        rapport_web["voix"] = voix_normalisees
+    return rapport_web
 
 
 def _ecrire_upload_atomique(dest: Path, contenu: bytes) -> None:

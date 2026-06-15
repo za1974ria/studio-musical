@@ -22,13 +22,13 @@
 
   <main class="scene">
     <header class="hero hero--editeur">
-      <p class="hero__kicker"><a class="lien-retour" href="/">← le studio</a> · brique 1</p>
+      <p class="hero__kicker"><a class="lien-retour" href="/">← le studio</a> · brique 3</p>
       <h1 class="hero__title">ÉDITEUR</h1>
       <p class="hero__subtitle">
         cliquez le clavier&nbsp;· les notes se posent sur la portée&nbsp;· le studio les joue
       </p>
       <p class="editeur__perimetre">
-        une seule voix · durées variées + silences · pas d'accords — la polyphonie viendra ensuite (Brique 3)
+        1 à 4 voix simultanées · durées variées + silences · même timbre (l'instrument viendra en Brique 4)
       </p>
     </header>
 
@@ -38,6 +38,19 @@
       <div id="portee" class="portee" aria-label="portée musicale"></div>
       <p id="portee-erreur" class="atelier__erreur" hidden></p>
       <p id="sequence-texte" class="sequence-texte">aucune note — cliquez le clavier ci-dessous.</p>
+    </section>
+
+    <!-- ═══════════════ LES VOIX (Brique 3 — 1 à 4 voix simultanées) ═══════════════ -->
+    <section class="editeur-bloc">
+      <h2 class="section-titre">les voix</h2>
+      <div class="voix-barre" role="group" aria-label="voix simultanées (1 à 4)">
+        <div id="voix-onglets" class="voix-onglets"></div>
+        <button id="btn-ajouter-voix" type="button" class="bouton-discret">+ ajouter une voix</button>
+      </div>
+      <p class="voix-aide">
+        une voix = une mélodie ; 2 à 4 voix sonnent simultanément (même timbre).
+        cliquez une voix pour l'éditer — le clavier et les durées s'appliquent à la voix active.
+      </p>
     </section>
 
     <!-- ═══════════════ PALETTE DE DURÉES (Brique 2) ═══════════════ -->
@@ -75,7 +88,7 @@
         </div>
         <div class="editeur__boutons">
           <button id="btn-effacer-derniere" class="bouton-discret" type="button">Effacer la dernière</button>
-          <button id="btn-tout-effacer" class="bouton-discret" type="button">Tout effacer</button>
+          <button id="btn-tout-effacer" class="bouton-discret" type="button">Vider la voix</button>
           <button id="btn-jouer" class="bouton-or" type="submit">
             <span class="bouton-or__label">Jouer au studio</span>
           </button>
