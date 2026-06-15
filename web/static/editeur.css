@@ -264,6 +264,46 @@
   margin-top: 0.7rem;
   line-height: 1.5;
 }
+.voix-onglet__sel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+  text-align: left;
+}
+.voix-onglet__titre { font-size: 0.82rem; letter-spacing: 0.04em; }
+.voix-onglet__instr { font-size: 0.7rem; opacity: 0.78; }
+
+/* ── Sélecteur d'instrument de la voix active (Brique 4) ─────────────────── */
+.voix-instrument {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.9rem;
+}
+.voix-instrument__label {
+  font-family: var(--sans);
+  font-size: 0.8rem;
+  letter-spacing: 0.03em;
+  color: var(--ivoire-doux);
+}
+.instrument-select {
+  font-family: var(--sans);
+  font-size: 0.84rem;
+  color: var(--ivoire);
+  background: var(--carte);
+  border: 1px solid var(--bord-or);
+  border-radius: 7px;
+  padding: 0.45rem 0.7rem;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+.instrument-select:hover { border-color: var(--bord-or-vif); }
+.instrument-select:focus { outline: none; border-color: var(--bord-or-vif); box-shadow: 0 0 0 1px var(--bord-or-vif); }
+.instrument-select:disabled { opacity: 0.5; cursor: not-allowed; }
+.instrument-select option { background: var(--carte-haute); color: var(--ivoire); }
+.instrument-select option:disabled { color: var(--ivoire-doux); opacity: 0.5; }
 
 /* ── Portées empilées (une par voix) ────────────────────────────────────── */
 .voix-portee {

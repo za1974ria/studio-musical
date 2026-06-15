@@ -41,6 +41,7 @@ if str(REPO_ROOT / "tools") not in sys.path:
 
 import maestro  # noqa: E402  (chaîne complète : intention -> pièce jouée)
 
+from studio import technicien  # noqa: E402  (résout la soundfont RÉELLE active)
 from studio.skills import bibliothecaire  # noqa: E402  (catalogue + recherche)
 from studio.skills import importateur  # noqa: E402  (import partition + pont MuseScore)
 # L'éditeur clavier construit un MIDI monophonique puis le rend par la MÊME chaîne
@@ -95,6 +96,124 @@ DUREES = {
 }
 
 USERNAME = "studio"
+
+# ── Brique 4 — INSTRUMENTS (timbres GM) ───────────────────────────────────────
+# Catalogue CURÉ d'instruments mélodiques (banque GM 0). Chaque clé -> programme
+# GM 0-127 + nom français + famille. La disponibilité N'EST PAS supposée : elle
+# est calculée à l'exécution d'après les presets RÉELLEMENT présents dans la
+# soundfont active (cf. _programmes_soundfont). Aucun instrument n'est proposé
+# « disponible » si la soundfont ne le rend pas. Canal 10 / batterie = Brique 5
+# (non inclus ici). Le timbre est appliqué PAR VOIX via music21 Instrument.midiProgram,
+# que la chaîne existante (regisseur->dispatcher->pupitre->fluidsynth) propage déjà.
+INSTRUMENTS = {
+    "piano":           {"gm_program": 0,  "nom_fr": "Piano à queue",       "famille": "claviers"},
+    "piano_elec":      {"gm_program": 4,  "nom_fr": "Piano électrique",    "famille": "claviers"},
+    "clavecin":        {"gm_program": 6,  "nom_fr": "Clavecin",            "famille": "claviers"},
+    "vibraphone":      {"gm_program": 11, "nom_fr": "Vibraphone",          "famille": "claviers"},
+    "marimba":         {"gm_program": 12, "nom_fr": "Marimba",             "famille": "claviers"},
+    "orgue":           {"gm_program": 16, "nom_fr": "Orgue Hammond",       "famille": "orgues"},
+    "orgue_eglise":    {"gm_program": 19, "nom_fr": "Orgue d'église",      "famille": "orgues"},
+    "accordeon":       {"gm_program": 21, "nom_fr": "Accordéon",           "famille": "orgues"},
+    "harmonica":       {"gm_program": 22, "nom_fr": "Harmonica",           "famille": "orgues"},
+    "guitare_nylon":   {"gm_program": 24, "nom_fr": "Guitare nylon",       "famille": "guitares"},
+    "guitare_acier":   {"gm_program": 25, "nom_fr": "Guitare acier",       "famille": "guitares"},
+    "guitare_jazz":    {"gm_program": 26, "nom_fr": "Guitare jazz",        "famille": "guitares"},
+    "basse_acoustique":{"gm_program": 32, "nom_fr": "Contrebasse (basse)", "famille": "basses"},
+    "violon":          {"gm_program": 40, "nom_fr": "Violon",              "famille": "cordes"},
+    "alto":            {"gm_program": 41, "nom_fr": "Alto",                "famille": "cordes"},
+    "violoncelle":     {"gm_program": 42, "nom_fr": "Violoncelle",         "famille": "cordes"},
+    "contrebasse":     {"gm_program": 43, "nom_fr": "Contrebasse",         "famille": "cordes"},
+    "harpe":           {"gm_program": 46, "nom_fr": "Harpe",               "famille": "cordes"},
+    "cordes":          {"gm_program": 48, "nom_fr": "Ensemble à cordes",   "famille": "cordes"},
+    "trompette":       {"gm_program": 56, "nom_fr": "Trompette",           "famille": "cuivres"},
+    "trombone":        {"gm_program": 57, "nom_fr": "Trombone",            "famille": "cuivres"},
+    "cor":             {"gm_program": 60, "nom_fr": "Cor d'harmonie",      "famille": "cuivres"},
+    "saxo_soprano":    {"gm_program": 64, "nom_fr": "Saxophone soprano",   "famille": "anches"},
+    "saxo_alto":       {"gm_program": 65, "nom_fr": "Saxophone alto",      "famille": "anches"},
+    "saxo_tenor":      {"gm_program": 66, "nom_fr": "Saxophone ténor",     "famille": "anches"},
+    "hautbois":        {"gm_program": 68, "nom_fr": "Hautbois",            "famille": "anches"},
+    "basson":          {"gm_program": 70, "nom_fr": "Basson",              "famille": "anches"},
+    "clarinette":      {"gm_program": 71, "nom_fr": "Clarinette",          "famille": "anches"},
+    "flute":           {"gm_program": 73, "nom_fr": "Flûte",               "famille": "vents"},
+    "flute_de_pan":    {"gm_program": 75, "nom_fr": "Flûte de Pan",        "famille": "vents"},
+}
+# Voix sans instrument -> piano (programme 0) : rétrocompat exacte Brique 1/2/3.
+INSTRUMENT_DEFAUT = "piano"
+
+# Cache des programmes (banque 0) RÉELLEMENT présents par fichier soundfont.
+_programmes_sf_cache: Dict[str, set] = {}
+
+
+def _programmes_soundfont(sf2_path: Optional[str]) -> set:
+    """Ensemble des programmes (banque GM 0) RÉELLEMENT présents dans la soundfont.
+
+    Parse le sous-chunk `phdr` (preset headers) du RIFF SF2 en ne lisant QUE le
+    LIST `pdta` (jamais les ~148 Mo d'échantillons `sdta`). C'est la SEULE source
+    de vérité pour la disponibilité d'un instrument. Soundfont absente/illisible
+    -> set vide (tous indisponibles, jamais fabriqué). Résultat mis en cache.
+    """
+    if not sf2_path:
+        return set()
+    cle = str(sf2_path)
+    if cle in _programmes_sf_cache:
+        return _programmes_sf_cache[cle]
+    import struct
+    programmes: set = set()
+    try:
+        with open(sf2_path, "rb") as fh:
+            entete = fh.read(12)  # 'RIFF' <size> 'sfbk'
+            if entete[:4] != b"RIFF" or entete[8:12] != b"sfbk":
+                raise ValueError("entête RIFF/sfbk inattendue")
+            while True:
+                hdr = fh.read(8)
+                if len(hdr) < 8:
+                    break
+                cid, taille = struct.unpack("<4sI", hdr)
+                if cid == b"LIST":
+                    ltype = fh.read(4)
+                    corps = fh.read(taille - 4)
+                    if ltype == b"pdta":
+                        j = corps.find(b"phdr")
+                        if j >= 0:
+                            psize = struct.unpack_from("<I", corps, j + 4)[0]
+                            phdr = corps[j + 8: j + 8 + psize]
+                            # Chaque enregistrement phdr = 38 octets ; nom(20) puis
+                            # preset(uint16) + bank(uint16). On retient la banque 0.
+                            for off in range(0, len(phdr) - 38 + 1, 38):
+                                preset, bank = struct.unpack_from("<HH", phdr, off + 20)
+                                if bank == 0:
+                                    programmes.add(int(preset))
+                        break  # pdta trouvé : inutile de continuer
+                else:
+                    fh.seek(taille, 1)  # saute le chunk (notamment sdta = échantillons)
+    except Exception:  # noqa: BLE001 — soundfont illisible : aucun preset garanti
+        return set()
+    _programmes_sf_cache[cle] = programmes
+    return programmes
+
+
+def _catalogue_instruments() -> Dict:
+    """Catalogue RÉEL : chaque instrument marqué `disponible` selon les presets
+    effectivement présents dans la soundfont active. On n'efface jamais une entrée
+    indisponible — on la déclare (honnêteté), avec la raison."""
+    sf2 = technicien.find_soundfont()
+    progs = _programmes_soundfont(sf2)
+    entrees = []
+    for cle, meta in INSTRUMENTS.items():
+        dispo = meta["gm_program"] in progs
+        entree = {
+            "cle": cle,
+            "nom_fr": meta["nom_fr"],
+            "famille": meta["famille"],
+            "gm_program": meta["gm_program"],
+            "disponible": dispo,
+        }
+        if not dispo:
+            entree["raison"] = ("preset absent de la soundfont active"
+                                if sf2 else "aucune soundfont détectée")
+        entrees.append(entree)
+    return {"soundfont": sf2, "n": len(entrees), "instruments": entrees}
+
 
 templates = Jinja2Templates(directory=str(WEB_DIR / "templates"))
 app = FastAPI(title="Studio — Atelier Nocturne", docs_url=None, redoc_url=None)
@@ -310,30 +429,51 @@ class DemandeEditeur(BaseModel):
       - Brique 3 : `voix` = liste de 2 à 4 voix simultanées, chaque voix étant
         elle-même une liste au format Brique 1 OU Brique 2
         (ex. {"voix": [["C4", "E4"], [{"note": "G3", "duree": "blanche"}]]}).
-        Toutes les voix partagent le même timbre (l'instrument arrive en Brique 4).
+      - Brique 4 : chaque voix peut être un OBJET {elements:[...], instrument:"clé"}
+        portant un timbre GM par voix (ex. {"voix": [{"elements": ["C4"],
+        "instrument": "violon"}, {"elements": ["G3"], "instrument": "flute"}]}).
+        Une voix donnée en simple liste (Brique 3) -> instrument par défaut (piano).
+        Pour la voix unique (`notes`), `instrument` au niveau racine choisit le timbre.
 
     `notes` (1 voix) et `voix` (multi-voix) sont mutuellement exclusifs. Si les deux
     sont fournis -> 422 (jamais deviné). `notes` reste optionnel pour permettre une
     demande purement `voix` ; le endpoint déclare 422 si AUCUN des deux n'est fourni.
     """
     notes: Optional[List[Any]] = None
-    voix: Optional[List[List[Any]]] = None
+    voix: Optional[List[Any]] = None
+    instrument: Optional[str] = None  # timbre de la voix unique (mono) ; défaut piano
     nom: str
 
 
-def _construire_midi_monophonique(notes: List[str], dest: Path) -> int:
+def _nouvelle_partie(programme: int):
+    """Crée une `stream.Part` portant le timbre GM `programme` (0-127), suivie du
+    tempo et de la mesure 4/4. Le program est appliqué via music21
+    Instrument.midiProgram — propagé tel quel par la chaîne (regisseur -> dispatcher
+    -> pupitre -> fluidsynth), qui rend le patch GM correspondant. programme 0 =
+    piano (rétrocompat exacte des briques précédentes)."""
+    from music21 import stream, tempo as m21tempo, meter, instrument as m21instr
+
+    partie = stream.Part()
+    instr = m21instr.Instrument()
+    instr.midiProgram = int(programme)
+    partie.append(instr)
+    partie.append(m21tempo.MetronomeMark(number=EDITEUR_TEMPO))
+    partie.append(meter.TimeSignature("4/4"))
+    return partie
+
+
+def _construire_midi_monophonique(notes: List[str], dest: Path, programme: int = 0) -> int:
     """Construit un flux music21 MONOPHONIQUE (toutes noires, tempo par défaut) et
     l'exporte en MIDI vers `dest`. Retourne le nombre de notes écrites.
 
     Périmètre Brique 1 : une seule voix, durée fixe (noire), pas d'accords. Les
     notes sont supposées DÉJÀ validées par `NOTE_VALIDE` (le « b » bémol est
     converti en « - », notation music21). Aucune hauteur n'est inventée ni déplacée.
+    `programme` (Brique 4) = timbre GM ; 0 (piano) par défaut -> comportement d'origine.
     """
-    from music21 import stream, note as m21note, tempo as m21tempo, meter
+    from music21 import stream, note as m21note
 
-    partie = stream.Part()
-    partie.append(m21tempo.MetronomeMark(number=EDITEUR_TEMPO))
-    partie.append(meter.TimeSignature("4/4"))
+    partie = _nouvelle_partie(programme)
     for nom_note in notes:
         # music21 note le bémol « - » (et le dièse « # ») : C4 -> C4, Bb5 -> B-5.
         n = m21note.Note(nom_note.replace("b", "-"))
@@ -346,20 +486,19 @@ def _construire_midi_monophonique(notes: List[str], dest: Path) -> int:
     return len(notes)
 
 
-def _construire_midi_rythme(elements: List[Dict[str, str]], dest: Path) -> int:
+def _construire_midi_rythme(elements: List[Dict[str, str]], dest: Path, programme: int = 0) -> int:
     """Construit un flux music21 MONOPHONIQUE à DURÉES VARIÉES + silences (Brique 2).
 
     `elements` = liste d'objets {note, duree} DÉJÀ validés : `note` est une note
     scientifique (ex. "C4") ou "rest" (silence) ; `duree` ∈ DUREES. Une seule
     voix, une seule Part, un seul Score. Aucune hauteur ni durée inventée : le
     quarterLength vient directement de DUREES, le bémol « b » -> « - » (music21).
+    `programme` (Brique 4) = timbre GM ; 0 (piano) par défaut -> comportement d'origine.
     Retourne le nombre d'éléments écrits (notes + silences).
     """
-    from music21 import stream, note as m21note, tempo as m21tempo, meter
+    from music21 import stream, note as m21note
 
-    partie = stream.Part()
-    partie.append(m21tempo.MetronomeMark(number=EDITEUR_TEMPO))
-    partie.append(meter.TimeSignature("4/4"))
+    partie = _nouvelle_partie(programme)
     for el in elements:
         ql = DUREES[el["duree"]]
         nom_note = el["note"]
@@ -443,15 +582,43 @@ VOIX_MIN = 2
 VOIX_MAX = 4
 
 
-def _valider_voix(voix: List[Any]) -> List[List[Dict[str, str]]]:
-    """Valide une demande MULTI-VOIX (Brique 3) et renvoie les voix normalisées.
+def _resoudre_instrument(cle: Optional[str]) -> Dict:
+    """Résout une clé d'instrument -> {cle, gm_program, nom_fr}. None/'' -> piano.
 
-    `voix` = liste de 2 à 4 listes ; CHAQUE voix est validée par la logique
-    Brique 2 RÉUTILISÉE (`_valider_et_normaliser_elements`) — aucune duplication.
-    Refus (422) avec le détail EXACT, AUCUNE compo lancée, pour :
+    Lève HTTPException 422 si la clé est INCONNUE du catalogue OU INDISPONIBLE dans
+    la soundfont active (jamais fabriqué). Le détail liste l'instrument refusé.
+    """
+    if cle in (None, ""):
+        cle = INSTRUMENT_DEFAUT
+    cle = str(cle).strip()
+    if cle not in INSTRUMENTS:
+        raise HTTPException(
+            status_code=422,
+            detail={"message": f"Instrument inconnu : « {cle} ».",
+                    "instruments_refuses": [cle], "connus": sorted(INSTRUMENTS)},
+        )
+    gm = INSTRUMENTS[cle]["gm_program"]
+    if gm not in _programmes_soundfont(technicien.find_soundfont()):
+        raise HTTPException(
+            status_code=422,
+            detail={"message": f"Instrument indisponible dans la soundfont active : « {cle} ».",
+                    "instruments_refuses": [cle]},
+        )
+    return {"cle": cle, "gm_program": gm, "nom_fr": INSTRUMENTS[cle]["nom_fr"]}
+
+
+def _valider_voix(voix: List[Any]) -> List[Dict]:
+    """Valide une demande MULTI-VOIX (Brique 3/4) et renvoie les voix normalisées.
+
+    `voix` = liste de 2 à 4 entrées ; chaque entrée est SOIT une liste d'éléments
+    (Brique 3, instrument par défaut piano), SOIT un objet {elements, instrument}
+    (Brique 4). Les éléments sont validés par la logique Brique 2 RÉUTILISÉE
+    (`_valider_et_normaliser_elements`). Refus (422) avec le détail EXACT, AUCUNE
+    compo lancée, pour :
       - nombre de voix hors [2, 4] (1 seule, 5+, ou type non-liste) ;
-      - voix vide ou contenant un élément invalide -> on indique QUELLE voix
-        (`voix` 1-indexée) et on remonte le détail Brique 2 de l'élément fautif.
+      - voix vide / élément invalide -> on indique QUELLE voix (1-indexée) ;
+      - instrument(s) inconnu(s) ou indisponible(s) -> liste `instruments_refuses`.
+    Retourne [{elements, instrument, gm_program, nom_fr}, ...].
     """
     if not isinstance(voix, list):
         raise HTTPException(
@@ -465,48 +632,80 @@ def _valider_voix(voix: List[Any]) -> List[List[Dict[str, str]]]:
             detail=(f"Polyphonie : {VOIX_MIN} à {VOIX_MAX} voix attendues "
                     f"(reçu {n}). Une seule voix -> utilisez `notes`."),
         )
-    voix_normalisees: List[List[Dict[str, str]]] = []
-    for i, elements in enumerate(voix):
+
+    # 1) Éléments de chaque voix (raise per-voix). On mémorise la clé d'instrument.
+    elements_par_voix: List[List[Dict[str, str]]] = []
+    cles: List[Optional[str]] = []
+    for i, entree in enumerate(voix):
         numero = i + 1  # 1-indexé pour l'utilisateur
-        if not isinstance(elements, list):
+        if isinstance(entree, dict):
+            bruts = entree.get("elements", [])
+            cle = entree.get("instrument")
+        elif isinstance(entree, list):
+            bruts = entree                 # Brique 3 : liste brute -> piano par défaut
+            cle = None
+        else:
             raise HTTPException(
                 status_code=422,
-                detail={"message": f"Voix {numero} invalide : attendu une liste d'éléments.",
-                        "voix": numero},
+                detail={"message": (f"Voix {numero} invalide : attendu une liste d'éléments "
+                                    "ou un objet {elements, instrument}."), "voix": numero},
             )
         try:
-            # RÉUTILISE la validation Brique 2 (vide / note / durée / format mélangé).
-            normalisee = _valider_et_normaliser_elements(elements)
+            normalisee = _valider_et_normaliser_elements(bruts)
         except HTTPException as exc:
-            # On enveloppe le détail Brique 2 EXACT en précisant QUELLE voix.
             raise HTTPException(
                 status_code=422,
                 detail={"message": f"Voix {numero} refusée.", "voix": numero,
                         "detail": exc.detail},
             ) from exc
-        voix_normalisees.append(normalisee)
-    return voix_normalisees
+        elements_par_voix.append(normalisee)
+        cles.append(cle)
+
+    # 2) Instruments : on collecte TOUS les refusés (inconnu/indispo) en une fois.
+    progs = _programmes_soundfont(technicien.find_soundfont())
+    refuses: List[str] = []
+    instruments: List[Dict] = []
+    for cle in cles:
+        c = (cle if cle not in (None, "") else INSTRUMENT_DEFAUT)
+        c = str(c).strip()
+        if c not in INSTRUMENTS or INSTRUMENTS[c]["gm_program"] not in progs:
+            refuses.append(c)
+            instruments.append(None)
+        else:
+            instruments.append({"cle": c, "gm_program": INSTRUMENTS[c]["gm_program"],
+                                "nom_fr": INSTRUMENTS[c]["nom_fr"]})
+    if refuses:
+        raise HTTPException(
+            status_code=422,
+            detail={"message": "Instrument(s) inconnu(s) ou indisponible(s) dans la soundfont.",
+                    "instruments_refuses": refuses},
+        )
+
+    return [{"elements": elements_par_voix[i], **instruments[i]} for i in range(n)]
 
 
-def _construire_midi_polyphonique(voix: List[List[Dict[str, str]]], dest: Path) -> Dict:
-    """Construit un flux music21 POLYPHONIQUE (Brique 3) : une Part PAR voix, toutes
-    dans un seul Score, exporté en UN MIDI multipiste vers `dest`.
+def _construire_midi_polyphonique(voix: List[Any], dest: Path,
+                                  programmes: Optional[List[int]] = None) -> Dict:
+    """Construit un flux music21 POLYPHONIQUE : une Part PAR voix, toutes dans un seul
+    Score, exporté en UN MIDI multipiste vers `dest`.
 
     `voix` = liste de listes d'éléments {note, duree} DÉJÀ validés (Brique 2). Chaque
-    voix devient une `stream.Part` indépendante (même tempo/mesure, MÊME timbre) ;
-    le Score regroupe toutes les Parts -> MIDI multipiste mixé en aval par la chaîne
-    existante (dispatcher.split -> pupitre.render -> chef.mix). Aucune hauteur ni
-    durée inventée (quarterLength tiré de DUREES, bémol « b » -> « - » music21).
+    voix devient une `stream.Part` indépendante (même tempo/mesure) ; le Score
+    regroupe toutes les Parts -> MIDI multipiste mixé en aval par la chaîne existante
+    (dispatcher.split -> pupitre.render -> chef.mix). `programmes` (Brique 4) = liste
+    parallèle de programmes GM (un par voix) ; None -> tout piano (program 0), soit le
+    comportement Brique 3 d'origine. Aucune hauteur ni durée inventée (quarterLength
+    tiré de DUREES, bémol « b » -> « - » music21).
     Retourne {n_voix, elements_par_voix} (faits réels, comptés depuis les données).
     """
-    from music21 import stream, note as m21note, tempo as m21tempo, meter
+    from music21 import stream, note as m21note
 
+    if programmes is None:
+        programmes = [0] * len(voix)
     partition = stream.Score()
     elements_par_voix: List[int] = []
-    for elements in voix:
-        partie = stream.Part()
-        partie.append(m21tempo.MetronomeMark(number=EDITEUR_TEMPO))
-        partie.append(meter.TimeSignature("4/4"))
+    for elements, programme in zip(voix, programmes):
+        partie = _nouvelle_partie(programme)
         for el in elements:
             ql = DUREES[el["duree"]]
             nom_note = el["note"]
@@ -579,23 +778,35 @@ def api_composer(demande: DemandeComposition, _: str = Depends(exiger_auth)) -> 
 
 @app.get("/editeur", response_class=HTMLResponse)
 def page_editeur(request: Request, _: str = Depends(exiger_auth)) -> HTMLResponse:
-    """Mini-éditeur : clavier cliquable + portée VexFlow (self-hosté). Brique 1."""
+    """Éditeur : clavier + durées/silences + polyphonie + instruments GM (Briques 1–4)."""
     return templates.TemplateResponse(request, "editeur.html")
+
+
+@app.get("/api/editeur/instruments")
+def api_editeur_instruments(_: str = Depends(exiger_auth)) -> Dict:
+    """Catalogue RÉEL des instruments proposables (Brique 4).
+
+    Chaque entrée porte `gm_program`, `nom_fr`, `famille` et `disponible` (bool),
+    ce dernier calculé d'après les presets effectivement présents dans la soundfont
+    active — jamais supposé. Une entrée indisponible n'est pas effacée : elle est
+    déclarée avec sa `raison`."""
+    return _catalogue_instruments()
 
 
 @app.post("/api/editeur/composer")
 def api_editeur_composer(demande: DemandeEditeur, _: str = Depends(exiger_auth)) -> Dict:
     """Rend une mélodie de l'éditeur via la chaîne EXISTANTE (1 voix OU polyphonie).
 
-    Accepte TROIS formats (rétrocompat) : `notes` = chaînes "C4" (Brique 1, noires)
+    Accepte les formats (rétrocompat) : `notes` = chaînes "C4" (Brique 1, noires)
     ou objets {note, duree} avec silences (Brique 2) -> 1 voix ; `voix` = 2 à 4 voix
-    simultanées (Brique 3), chacune au format Brique 1/2. Étapes : valide le nom +
-    chaque élément (note + durée, vocabulaire fermé) -> construit le MIDI via le bon
-    builder (mono/rythme/polyphonique) -> `importateur.importer` (jouer + correcteur
-    + chef, rendu réel ; la chaîne MIXE toutes les Parts dans le master.wav) ->
-    renvoie le rapport RÉEL. Élément/voix invalide => 422 + détail exact (quelle
-    voix, quel élément), AUCUNE compo lancée. Échec d'étape déclaré (jamais de faux
-    succès).
+    simultanées (Brique 3), chacune liste ou objet {elements, instrument} (Brique 4).
+    Chaque voix porte un timbre GM (instrument par voix ; `instrument` racine pour la
+    voix unique). Étapes : valide le nom + éléments (vocabulaire fermé) + instruments
+    (catalogue réel, soundfont) -> construit le MIDI via le bon builder
+    (mono/rythme/polyphonique, program GM par Part) -> `importateur.importer` (jouer +
+    correcteur + chef, rendu réel ; la chaîne MIXE toutes les Parts dans le master.wav,
+    chaque voix avec SON timbre) -> renvoie le rapport RÉEL. Élément/voix/instrument
+    invalide => 422 + détail exact, AUCUNE compo lancée. Échec d'étape déclaré.
     """
     nom = _valider_nom(demande.nom.strip())
 
@@ -612,19 +823,28 @@ def api_editeur_composer(demande: DemandeEditeur, _: str = Depends(exiger_auth))
 
     # Valeurs renseignées selon la branche (mono vs poly), pour le rapport final.
     elements: List[Dict[str, str]] = []
-    voix_normalisees: List[List[Dict[str, str]]] = []
+    voix_normalisees: List[Dict] = []  # [{elements, cle, gm_program, nom_fr}, ...]
+    mono_instr: Optional[Dict] = None
     format_ancien = False
 
     if multivoix:
-        # Brique 3 : validation STRICTE des 2–4 voix AVANT toute écriture (422 sinon).
+        # Brique 3/4 : validation STRICTE des 2–4 voix + instruments AVANT écriture.
         voix_normalisees = _valider_voix(demande.voix)
-        format_label = "brique3"
+        # Label honnête : "brique4" si un timbre a été explicitement choisi, sinon
+        # "brique3" (polyphonie simple, même timbre piano — comportement inchangé).
+        a_instruments = any(isinstance(v, dict) and v.get("instrument")
+                            for v in demande.voix)
+        format_label = "brique4" if a_instruments else "brique3"
+        voix_elements = [v["elements"] for v in voix_normalisees]
+        programmes = [v["gm_program"] for v in voix_normalisees]
         try:
-            infos = _construire_midi_polyphonique(voix_normalisees, midi_path)
+            infos = _construire_midi_polyphonique(voix_elements, midi_path, programmes)
         except Exception as exc:  # noqa: BLE001 — échec de construction déclaré tel quel
             raise HTTPException(status_code=500, detail=f"Construction MIDI impossible : {exc}") from exc
         n_ecrites = sum(infos["elements_par_voix"])
     else:
+        # Instrument de la voix unique (Brique 4) : None -> piano (rétrocompat exacte).
+        mono_instr = _resoudre_instrument(demande.instrument)  # 422 si inconnu/indispo
         items = list(demande.notes or [])
         # Routage : format Brique 1 (toutes chaînes) -> builder noires ; sinon rythmé.
         format_ancien = bool(items) and all(isinstance(it, str) for it in items)
@@ -632,12 +852,13 @@ def api_editeur_composer(demande: DemandeEditeur, _: str = Depends(exiger_auth))
         # Validation STRICTE (note + durée) AVANT toute écriture. 422 si un refus.
         elements = _valider_et_normaliser_elements(items)
         format_label = "brique1" if format_ancien else "brique2"
+        prog = mono_instr["gm_program"]
         try:
             if format_ancien:
                 # Brique 1 intacte : on garde _construire_midi_monophonique (noires).
-                n_ecrites = _construire_midi_monophonique([el["note"] for el in elements], midi_path)
+                n_ecrites = _construire_midi_monophonique([el["note"] for el in elements], midi_path, prog)
             else:
-                n_ecrites = _construire_midi_rythme(elements, midi_path)
+                n_ecrites = _construire_midi_rythme(elements, midi_path, prog)
         except Exception as exc:  # noqa: BLE001 — échec de construction déclaré tel quel
             raise HTTPException(status_code=500, detail=f"Construction MIDI impossible : {exc}") from exc
 
@@ -676,8 +897,9 @@ def api_editeur_composer(demande: DemandeEditeur, _: str = Depends(exiger_auth))
     rapport_web = {
         "nom": nom,
         "n_notes": n_ecrites,
-        # `elements` (1 voix) OU `voix` (multi) : on expose la donnée RÉELLE construite.
-        "elements": [el for voix in voix_normalisees for el in voix] if multivoix else elements,
+        # `elements` (1 voix) OU concaténation des voix (multi) : donnée RÉELLE construite.
+        "elements": ([el for v in voix_normalisees for el in v["elements"]]
+                     if multivoix else elements),
         "format": format_label,
         "intention": intention_web,
         "midi": str(midi_path.resolve()),
@@ -692,10 +914,18 @@ def api_editeur_composer(demande: DemandeEditeur, _: str = Depends(exiger_auth))
         },
     }
     if multivoix:
-        # Faits réels de la polyphonie : nb de voix + éléments par voix + voix normalisées.
+        # Faits réels de la polyphonie : nb de voix, éléments + instrument RÉELLEMENT
+        # appliqué par voix (clé + programme GM + nom français).
         rapport_web["n_voix"] = len(voix_normalisees)
-        rapport_web["elements_par_voix"] = [len(v) for v in voix_normalisees]
+        rapport_web["elements_par_voix"] = [len(v["elements"]) for v in voix_normalisees]
+        rapport_web["instruments_par_voix"] = [
+            {"cle": v["cle"], "gm_program": v["gm_program"], "nom_fr": v["nom_fr"]}
+            for v in voix_normalisees
+        ]
         rapport_web["voix"] = voix_normalisees
+    else:
+        # Instrument RÉELLEMENT appliqué à la voix unique (piano par défaut).
+        rapport_web["instrument"] = mono_instr
     return rapport_web
 
 

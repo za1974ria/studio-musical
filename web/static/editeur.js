@@ -27,14 +27,19 @@
 
   const VOIX_MIN = 2;   // bornes polyphonie — alignées sur le backend
   const VOIX_MAX = 4;
+  const INSTRUMENT_DEFAUT = "piano"; // program 0 — aligné sur le backend
 
-  // État : liste de voix, chacune une séquence d'éléments {note, duree}.
+  // État : liste de voix, chacune = {elements:[{note,duree}], instrument:"clé"}.
   // On démarre à UNE voix : tant qu'il n'y en a qu'une, on reste en mode mono
-  // (envoi `notes`, exactement comme Brique 1/2). Ajouter une voix -> polyphonie.
-  const voix = [[]];
+  // (envoi `notes` + `instrument`, rétrocompat Brique 1/2). Ajouter une voix -> polyphonie.
+  const voix = [{ elements: [], instrument: INSTRUMENT_DEFAUT }];
   let voixActive = 0;
   let dureeBase = "noire"; // base sélectionnée dans la palette
   let pointee = false;     // toggle pointée
+  // Catalogue d'instruments RÉEL chargé depuis l'API (clé -> {nom_fr, famille,
+  // gm_program, disponible}). Vide tant que le fetch n'a pas répondu.
+  let instruments = [];
+  const instrumentParCle = {};
 
   const $ = (id) => document.getElementById(id);
   const porteeDiv = $("portee");
@@ -46,7 +51,10 @@
   const resultat = $("editeur-resultat");
   const voixOnglets = $("voix-onglets");
 
-  const seqActive = () => voix[voixActive];
+  // La séquence d'éléments de la voix active (le clavier/les durées agissent ici).
+  const seqActive = () => voix[voixActive].elements;
+  const nomInstrument = (cle) =>
+    (instrumentParCle[cle] && instrumentParCle[cle].nom_fr) || cle;
 
   // Durée effective = base (+ « . » si pointée applicable).
   function dureeActive() {
@@ -121,7 +129,7 @@
   // ── Gestion des voix (Brique 3) ──────────────────────────────────────────────
   function ajouterVoix() {
     if (voix.length >= VOIX_MAX) return;
-    voix.push([]);
+    voix.push({ elements: [], instrument: INSTRUMENT_DEFAUT });
     voixActive = voix.length - 1; // on bascule sur la nouvelle voix
     rafraichir();
   }
@@ -147,7 +155,10 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "voix-onglet__sel";
-      btn.textContent = `Voix ${i + 1} · ${seq.length}`;
+      // L'onglet montre l'instrument RÉEL de la voix + son nombre d'éléments.
+      btn.innerHTML =
+        `<span class="voix-onglet__titre">Voix ${i + 1}</span>` +
+        `<span class="voix-onglet__instr">${nomInstrument(seq.instrument)} · ${seq.elements.length}</span>`;
       btn.setAttribute("aria-pressed", String(i === voixActive));
       btn.addEventListener("click", () => selectVoix(i));
       chip.appendChild(btn);
@@ -172,6 +183,63 @@
     btnAjout.disabled = voix.length >= VOIX_MAX;
     btnAjout.textContent =
       voix.length >= VOIX_MAX ? `maximum ${VOIX_MAX} voix` : "+ ajouter une voix";
+  }
+
+  // ── Instruments (Brique 4) ────────────────────────────────────────────────────
+  async function chargerInstruments() {
+    const select = $("instrument-actif");
+    const err = $("instrument-erreur");
+    try {
+      const rep = await fetch("/api/editeur/instruments");
+      if (!rep.ok) throw new Error(`HTTP ${rep.status}`);
+      const data = await rep.json();
+      instruments = data.instruments || [];
+    } catch (e) {
+      // On NE simule pas un catalogue : on le déclare indisponible honnêtement.
+      err.hidden = false;
+      err.textContent = `Catalogue d'instruments indisponible (${e}). Le piano reste utilisé.`;
+      select.disabled = true;
+      return;
+    }
+    instruments.forEach((i) => (instrumentParCle[i.cle] = i));
+    peuplerSelectInstrument(select);
+    select.disabled = false;
+    majOnglets();          // les onglets affichent désormais les noms d'instruments
+    majSelectInstrument(); // refléter la voix active
+  }
+
+  function peuplerSelectInstrument(select) {
+    // Regroupé par famille (optgroup) ; les indisponibles sont grisés + raison.
+    select.innerHTML = "";
+    const familles = [];
+    const parFamille = {};
+    for (const i of instruments) {
+      if (!parFamille[i.famille]) {
+        parFamille[i.famille] = [];
+        familles.push(i.famille);
+      }
+      parFamille[i.famille].push(i);
+    }
+    for (const fam of familles) {
+      const og = document.createElement("optgroup");
+      og.label = fam;
+      for (const i of parFamille[fam]) {
+        const opt = document.createElement("option");
+        opt.value = i.cle;
+        opt.textContent = i.disponible
+          ? i.nom_fr
+          : `${i.nom_fr} (indisponible${i.raison ? " — " + i.raison : ""})`;
+        opt.disabled = !i.disponible;
+        og.appendChild(opt);
+      }
+      select.appendChild(og);
+    }
+  }
+
+  function majSelectInstrument() {
+    const select = $("instrument-actif");
+    if (!instruments.length) return;
+    select.value = voix[voixActive].instrument;
   }
 
   // ── Palette de durées ───────────────────────────────────────────────────────
@@ -200,6 +268,7 @@
       sequenceTexte.textContent = `${prefixe}${n} élément${n > 1 ? "s" : ""} : ${apercu}`;
     }
     majOnglets();
+    majSelectInstrument();
     majPalette();
     dessinerPortee();
   }
@@ -275,16 +344,16 @@
     voix.forEach((seq, i) => {
       const bloc = document.createElement("div");
       bloc.className = "voix-portee" + (i === voixActive ? " voix-portee--actif" : "");
-      if (voix.length > 1) {
-        const etiq = document.createElement("span");
-        etiq.className = "voix-portee__etiquette";
-        etiq.textContent = `Voix ${i + 1}`;
-        bloc.appendChild(etiq);
-      }
+      // L'étiquette montre l'instrument de la voix (toujours utile, même en mono).
+      const etiq = document.createElement("span");
+      etiq.className = "voix-portee__etiquette";
+      const tag = voix.length > 1 ? `Voix ${i + 1} — ` : "";
+      etiq.textContent = `${tag}${nomInstrument(seq.instrument)}`;
+      bloc.appendChild(etiq);
       const cible = document.createElement("div");
       bloc.appendChild(cible);
       porteeDiv.appendChild(bloc);
-      dessinerUneVoix(cible, seq, i === voixActive);
+      dessinerUneVoix(cible, seq.elements, i === voixActive);
     });
   }
 
@@ -317,6 +386,9 @@
       if (typeof d.voix === "number" && d.message) {
         return `Voix ${d.voix} : ${d.message}`;
       }
+      if (Array.isArray(d.instruments_refuses)) {
+        return `${d.message} Refusés : ${d.instruments_refuses.join(", ")}`;
+      }
       if (Array.isArray(d.elements_refuses)) {
         const liste = d.elements_refuses.map((e) => `${e.note}/${e.duree}`).join(", ");
         return `${d.message} Refusés : ${liste}`;
@@ -333,15 +405,18 @@
   // Construit le corps de requête selon le nombre de voix (routage honnête).
   function corpsRequete(nom) {
     if (voix.length === 1) {
-      // Mode mono : exactement comme Brique 1/2 (champ `notes`).
-      return { notes: voix[0], nom };
+      // Mode mono : champ `notes` + `instrument` (rétrocompat Brique 1/2).
+      return { notes: voix[0].elements, instrument: voix[0].instrument, nom };
     }
-    // Mode polyphonie : 2 à 4 voix simultanées (champ `voix`).
-    return { voix, nom };
+    // Mode polyphonie : 2 à 4 voix, chacune {elements, instrument}.
+    return {
+      voix: voix.map((v) => ({ elements: v.elements, instrument: v.instrument })),
+      nom,
+    };
   }
 
   function totalElements() {
-    return voix.reduce((s, v) => s + v.length, 0);
+    return voix.reduce((s, v) => s + v.elements.length, 0);
   }
 
   async function jouerAuStudio(ev) {
@@ -355,7 +430,7 @@
     }
     // En polyphonie, une voix vide sera refusée par le backend ; on prévient tôt.
     if (voix.length > 1) {
-      const vide = voix.findIndex((v) => v.length === 0);
+      const vide = voix.findIndex((v) => v.elements.length === 0);
       if (vide !== -1) {
         afficherErreur(`La voix ${vide + 1} est vide — ajoutez-y au moins une note ou supprimez-la.`);
         return;
@@ -396,10 +471,19 @@
     const lecteur = $("lecteur");
 
     const duree = data.duree_s != null ? `${data.duree_s} s` : "durée inconnue";
-    const partieVoix =
-      data.n_voix != null
-        ? `${data.n_voix} voix mixées (${data.elements_par_voix.join(" + ")} éléments), `
-        : "";
+    let partieVoix = "";
+    if (data.n_voix != null) {
+      // Timbres RÉELLEMENT appliqués par voix (clé + nom français renvoyés par l'API).
+      const timbres = (data.instruments_par_voix || [])
+        .map((it, k) => `voix ${k + 1} : ${it.nom_fr}`)
+        .join(", ");
+      partieVoix =
+        `${data.n_voix} voix mixées (${data.elements_par_voix.join(" + ")} éléments` +
+        (timbres ? ` — ${timbres}` : "") +
+        "), ";
+    } else if (data.instrument && data.instrument.nom_fr) {
+      partieVoix = `timbre ${data.instrument.nom_fr}, `;
+    }
     resume.textContent =
       `« ${data.nom} » — ${partieVoix}${data.n_notes} éléments au total, ${duree}. ` +
       `Vous entendez exactement ce qui a été posé (version brute).`;
@@ -449,9 +533,14 @@
     $("btn-effacer-derniere").addEventListener("click", effacerDerniere);
     $("btn-tout-effacer").addEventListener("click", toutEffacer);
     $("btn-ajouter-voix").addEventListener("click", ajouterVoix);
+    $("instrument-actif").addEventListener("change", (e) => {
+      voix[voixActive].instrument = e.target.value; // timbre de la voix active
+      rafraichir();
+    });
     $("form-editeur").addEventListener("submit", jouerAuStudio);
     window.addEventListener("resize", dessinerPortee);
 
+    chargerInstruments(); // catalogue RÉEL (async) ; le piano reste le défaut
     rafraichir();
   });
 })();

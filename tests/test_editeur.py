@@ -408,3 +408,134 @@ def test_e2e_polyphonie_wav_reel_mixe(client):
     assert wav.exists() and wav.stat().st_size > 0, "le master polyphonique doit exister"
     ra = client.get(f"/api/audio/{nom}", auth=AUTH)
     assert ra.status_code == 200 and ra.headers["content-type"] == "audio/wav"
+
+
+# ═══════════════════ BRIQUE 4 — INSTRUMENTS (timbres GM réels) ════════════════
+def _programme_midi(part):
+    """Programme GM réellement encodé dans une Part music21 (lu du flux, exact)."""
+    from music21 import instrument as m21instr
+    instrs = list(part.recurse().getElementsByClass(m21instr.Instrument))
+    assert instrs, "la Part devrait porter un Instrument (programme GM)"
+    return instrs[0].midiProgram
+
+
+def test_api_instruments_catalogue_reel(client):
+    """GET /api/editeur/instruments -> 200, liste non vide ; gm_program int +
+    disponible bool ; au moins le piano est disponible (banque GM 0 réelle)."""
+    r = client.get("/api/editeur/instruments", auth=AUTH)
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["n"] >= 1 and len(data["instruments"]) == data["n"]
+    for e in data["instruments"]:
+        assert isinstance(e["gm_program"], int)
+        assert isinstance(e["disponible"], bool)
+        assert e["cle"] and e["nom_fr"] and e["famille"]
+    piano = next(e for e in data["instruments"] if e["cle"] == "piano")
+    assert piano["gm_program"] == 0 and piano["disponible"] is True
+
+
+def test_builder_polyphonique_programmes_distincts(tmp_path):
+    """2 voix [accordéon(21), flûte(73)] -> Part0.program != Part1.program (exacts)."""
+    from music21 import converter, instrument as m21instr
+
+    voix = [webapp._valider_et_normaliser_elements(["C4"]),
+            webapp._valider_et_normaliser_elements(["G3"])]
+    dest = tmp_path / "instr.mid"
+    webapp._construire_midi_polyphonique(voix, dest, [21, 73])  # accordéon, flûte
+
+    parts = list(converter.parse(str(dest)).parts)
+    assert len(parts) == 2
+    progs = [_programme_midi(p) for p in parts]
+    assert progs == [21, 73], f"programmes GM exacts attendus, lus {progs}"
+    assert progs[0] != progs[1]
+
+
+def test_builder_mono_applique_le_programme(tmp_path):
+    """Le builder mono encode aussi le programme GM choisi (ici flûte = 73)."""
+    from music21 import converter
+
+    dest = tmp_path / "mono_flute.mid"
+    webapp._construire_midi_rythme([{"note": "C4", "duree": "ronde"}], dest, programme=73)
+    part = list(converter.parse(str(dest)).parts)[0]
+    assert _programme_midi(part) == 73
+
+
+def test_instrument_inconnu_rejete_422(client):
+    """Instrument "trombone_magique" inconnu -> 422, aucune compo lancée."""
+    nom = "test_instr_inconnu"
+    wav = OUTPUT / f"{nom}_master.wav"
+    midi = INPUT / f"{nom}.mid"
+    for f in (wav, midi):
+        if f.exists():
+            f.unlink()
+
+    r = client.post("/api/editeur/composer", auth=AUTH, json={
+        "voix": [{"elements": ["C4"], "instrument": "trombone_magique"},
+                 {"elements": ["G3"], "instrument": "flute"}],
+        "nom": nom,
+    })
+    assert r.status_code == 422, r.text
+    assert "trombone_magique" in r.json()["detail"]["instruments_refuses"]
+    assert not wav.exists() and not midi.exists()
+
+
+def test_instrument_mono_inconnu_rejete_422(client):
+    """Instrument racine inconnu (voix unique) -> 422, aucune compo."""
+    r = client.post("/api/editeur/composer", auth=AUTH, json={
+        "notes": ["C4"], "instrument": "kazoo_cosmique", "nom": "test_mono_inconnu"})
+    assert r.status_code == 422, r.text
+    assert "kazoo_cosmique" in r.json()["detail"]["instruments_refuses"]
+
+
+def test_retrocompat_sans_instrument_program_0(client, tmp_path):
+    """Brique 1/2/3 SANS instrument -> 200 + program 0 (piano) par défaut.
+
+    On vérifie à la fois la réponse (instrument=piano/0) ET le MIDI réellement
+    produit par les builders (program 0) — rétrocompat exacte des briques 1–3.
+    """
+    from music21 import converter
+
+    # Réponse API (mono Brique 2 sans instrument).
+    r = client.post("/api/editeur/composer", auth=AUTH, json={
+        "notes": [{"note": "C4", "duree": "noire"}], "nom": "test_retro_instr"})
+    assert r.status_code == 200, r.text
+    assert r.json()["instrument"]["gm_program"] == 0
+    assert r.json()["instrument"]["cle"] == "piano"
+
+    # Builders : program 0 par défaut (signature rétrocompatible).
+    d1 = tmp_path / "m1.mid"
+    webapp._construire_midi_monophonique(["C4"], d1)
+    assert _programme_midi(list(converter.parse(str(d1)).parts)[0]) == 0
+    d3 = tmp_path / "m3.mid"
+    voix = [webapp._valider_et_normaliser_elements(["C4"]),
+            webapp._valider_et_normaliser_elements(["G3"])]
+    webapp._construire_midi_polyphonique(voix, d3)  # sans programmes -> tout piano
+    for p in converter.parse(str(d3)).parts:
+        assert _programme_midi(p) == 0
+
+
+def _sha256_fichier(path):
+    import hashlib
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def test_preuve_audio_timbre_reel_piano_vs_flute(client):
+    """⭐ PREUVE AUDIO : la MÊME note "C4" (ronde) rendue en piano puis en flûte
+    produit deux master.wav au sha256 DIFFÉRENT. Si identiques, la soundfont ne
+    distinguerait pas ces patches -> le test ÉCHOUE (on ne masque pas)."""
+    resultats = {}
+    for cle in ("piano", "flute"):
+        nom = f"test_timbre_{cle}"
+        wav = OUTPUT / f"{nom}_master.wav"
+        if wav.exists():
+            wav.unlink()
+        r = client.post("/api/editeur/composer", auth=AUTH, json={
+            "notes": [{"note": "C4", "duree": "ronde"}], "instrument": cle, "nom": nom})
+        assert r.status_code == 200, r.text
+        assert r.json()["instrument"]["cle"] == cle
+        assert wav.exists() and wav.stat().st_size > 0
+        resultats[cle] = _sha256_fichier(wav)
+
+    assert resultats["piano"] != resultats["flute"], (
+        "ÉCHEC : piano et flûte produisent un WAV IDENTIQUE — la soundfont ne "
+        "distingue pas ces deux timbres (à déclarer, pas à masquer).")

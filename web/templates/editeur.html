@@ -22,13 +22,13 @@
 
   <main class="scene">
     <header class="hero hero--editeur">
-      <p class="hero__kicker"><a class="lien-retour" href="/">← le studio</a> · brique 3</p>
+      <p class="hero__kicker"><a class="lien-retour" href="/">← le studio</a> · brique 4</p>
       <h1 class="hero__title">ÉDITEUR</h1>
       <p class="hero__subtitle">
         cliquez le clavier&nbsp;· les notes se posent sur la portée&nbsp;· le studio les joue
       </p>
       <p class="editeur__perimetre">
-        1 à 4 voix simultanées · durées variées + silences · même timbre (l'instrument viendra en Brique 4)
+        1 à 4 voix simultanées · durées variées + silences · un timbre GM par voix (presets réels de la soundfont)
       </p>
     </header>
 
@@ -47,9 +47,14 @@
         <div id="voix-onglets" class="voix-onglets"></div>
         <button id="btn-ajouter-voix" type="button" class="bouton-discret">+ ajouter une voix</button>
       </div>
+      <div class="voix-instrument">
+        <label for="instrument-actif" class="voix-instrument__label">timbre de la voix active :</label>
+        <select id="instrument-actif" class="instrument-select" aria-label="instrument de la voix active"></select>
+        <span id="instrument-erreur" class="atelier__erreur" hidden></span>
+      </div>
       <p class="voix-aide">
-        une voix = une mélodie ; 2 à 4 voix sonnent simultanément (même timbre).
-        cliquez une voix pour l'éditer — le clavier et les durées s'appliquent à la voix active.
+        une voix = une mélodie ; 2 à 4 voix sonnent simultanément, chacune avec SON timbre.
+        cliquez une voix pour l'éditer — le clavier, les durées et l'instrument s'appliquent à la voix active.
       </p>
     </section>
 
