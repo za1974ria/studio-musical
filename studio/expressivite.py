@@ -58,6 +58,12 @@ class ProfilExpressif:
     rubato_ralenti_fin_pct: float = 0.0
     rubato_pousse_milieu_pct: float = 0.0
     rubato_courbe: str = "cosine"
+    # --- Brique 5A.2 : articulation par note. Defaut = 0 -> AUCUN effet, donc un profil
+    #     5A.1 reste bit-identique (5A.2 strictement additif). ---
+    # art_legato   : 0..1, fraction du gap comblee pour les notes "lie" (1 -> bord-a-bord).
+    # art_staccato : 0..1, raccourcissement des notes "detache" (0.4 -> duree x0.6).
+    art_legato: float = 0.0
+    art_staccato: float = 0.0
 
 
 @dataclass
@@ -241,6 +247,48 @@ def appliquer_rubato(
     return mapping
 
 
+def classer_articulation(
+    notes: Sequence[pretty_midi.Note],
+    seuil_legato: float = 0.10,
+    seuil_staccato: float = 0.50,
+) -> List[str]:
+    """Classe chaque note d'une voix en "lie" / "detache" / "neutre" (deterministe, sans ML/rng).
+
+    Critere purement geometrique base sur le GAP RELATIF vers la note suivante de la
+    voix (= 1re note dont l'onset est strictement plus tard, ce qui gere les accords) :
+        intervalle = onset_suivant - onset_note
+        gap        = onset_suivant - fin_note      (sur durees d'origine)
+        ratio      = gap / intervalle              (intervalle > 0, sinon "neutre")
+    Seuils retenus (documentes) :
+        ratio <= 0.10 (seuil_legato)   -> "lie"     (notes serrees, a lier bord-a-bord)
+        ratio >= 0.50 (seuil_staccato) -> "detache" (note qui respire, a ecourter)
+        sinon                          -> "neutre"  (on ne touche pas)
+    La derniere note (pas de suivante) est "neutre". Resultat aligne sur l'ordre
+    d'entree de `notes`.
+    """
+    order = sorted(range(len(notes)), key=lambda i: (notes[i].start, notes[i].pitch))
+    labels = ["neutre"] * len(notes)
+    for pos, i in enumerate(order):
+        ni = notes[i]
+        nxt = None
+        for pos2 in range(pos + 1, len(order)):
+            cand = notes[order[pos2]]
+            if cand.start > ni.start:
+                nxt = cand
+                break
+        if nxt is None:
+            continue
+        intervalle = nxt.start - ni.start
+        if intervalle <= 0:
+            continue
+        ratio = (nxt.start - ni.end) / intervalle
+        if ratio <= seuil_legato:
+            labels[i] = "lie"
+        elif ratio >= seuil_staccato:
+            labels[i] = "detache"
+    return labels
+
+
 def humaniser(
     notes: Sequence[pretty_midi.Note],
     profil: ProfilExpressif,
@@ -296,18 +344,38 @@ def humaniser(
 
     # Onset suivant (pour plafonner l'extension de duree, anti-chevauchement).
     next_onset_new: dict[float, float] = {}
+    next_onset_orig: dict[float, float] = {}
     for i, s in enumerate(distinct):
         next_onset_new[s] = new_onset[distinct[i + 1]] if i + 1 < len(distinct) else float("inf")
+        next_onset_orig[s] = distinct[i + 1] if i + 1 < len(distinct) else float("inf")
 
-    # --- Passe 2 : velocite (accent + jitter) et duree (jitter), ordre fixe. ---
+    # --- Articulation 5A.2 (classe -> duree de BASE), deterministe, AUCUN rng. ---
+    #     art_legato=art_staccato=0 -> base == orig_dur pour toute classe -> la suite
+    #     est bit-identique a la 5A.1 (neutralite, a prouver par test).
+    articulations = classer_articulation(src)
+
+    # --- Passe 2 : velocite (accent + jitter) ; duree = BASE articulee puis jitter 5A,
+    #     enfin plafonnement anti-chevauchement (ordre fixe). ---
     out: List[pretty_midi.Note] = []
-    for n in src:
+    for idx, n in enumerate(src):
         ns = new_onset[n.start]
         accent = sig.accent(n.start, profil)
         vel = _clamp_velocity(profil.vel_base + accent + rng.randint(-profil.vel_jitter, profil.vel_jitter))
 
         orig_dur = n.end - n.start
-        dur = orig_dur * (1.0 + rng.uniform(-profil.duree_jitter_pct, profil.duree_jitter_pct))
+        art = articulations[idx]
+        if art == "lie":
+            # Comble une fraction du gap vers l'onset suivant (le cap garde end <= suivant).
+            gap = next_onset_orig[n.start] - n.end
+            base = orig_dur + profil.art_legato * max(0.0, gap)
+        elif art == "detache":
+            # Ecourte la note -> agrandit le silence, n'affecte pas l'onset suivant.
+            base = orig_dur * (1.0 - profil.art_staccato)
+        else:
+            base = orig_dur
+
+        # Le jitter de duree 5A module AUTOUR de la base articulee (tirage rng inchange).
+        dur = base * (1.0 + rng.uniform(-profil.duree_jitter_pct, profil.duree_jitter_pct))
         dur = max(_MIN_DUR_S, dur)
         # Fin plafonnee au nouvel onset suivant -> a.end <= b.start (aucun chevauchement cree).
         # cap > ns toujours (onsets strictement croissants), donc duree reste > 0.
