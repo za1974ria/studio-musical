@@ -9,6 +9,8 @@ numpy -> reproductible au bit pres.
 from __future__ import annotations
 
 import math
+import statistics
+from collections import defaultdict
 from typing import Dict, List, Tuple
 
 import numpy as np
@@ -45,6 +47,49 @@ def _pan_gains(pan: float) -> Tuple[float, float]:
     return math.cos(angle), math.sin(angle)
 
 
+# MIX-1 : eventail de pan (largeur stereo) pour ETALER les voix multiples d'UNE
+# MEME famille. Placement deterministe de type quatuor classique vu du public :
+# aigu a gauche -> grave a droite. Borne pour rester credible (pas de hard-pan).
+FAN_PAN = 0.6
+
+
+def _median_pitch(stem: Stem) -> float:
+    """Hauteur mediane (registre) d'une voix. Pure -> deterministe."""
+    pitches = [n.pitch for n in stem.piste.instrument.notes]
+    return statistics.median(pitches) if pitches else 0.0
+
+
+def voice_pans(stems: List[Stem]) -> Dict[int, float]:
+    """Pan de CHAQUE voix (cle = piste.index), deterministe (MIX-1).
+
+    - famille a 1 voix  -> pan HISTORIQUE du pupitre (retrocompat EXACTE : un
+      solo, ou une voix seule de sa famille, ne bouge pas d'un iota) ;
+    - famille a >= 2 voix -> voix triees par registre (mediane decroissante =
+      aigu -> grave), puis etalees regulierement sur [-FAN_PAN, +FAN_PAN]
+      (aigu a gauche, grave a droite : placement de quatuor classique).
+
+    Fonction PURE du contenu des pistes : meme partition -> memes pans. Aucun
+    random, aucun time(). Le placement ne touche QUE le pan, jamais le signal.
+    """
+    groupes: Dict[str, List[Stem]] = defaultdict(list)
+    for s in stems:
+        groupes[s.piste.pupitre].append(s)
+
+    pans: Dict[int, float] = {}
+    for pupitre, voix in groupes.items():
+        if len(voix) <= 1:
+            base = _PAN_TABLE.get(pupitre, 0.0)
+            for s in voix:
+                pans[s.piste.index] = base
+            continue
+        # Tri deterministe : mediane decroissante, puis index croissant (depart).
+        ordonnees = sorted(voix, key=lambda s: (-_median_pitch(s), s.piste.index))
+        k = len(ordonnees)
+        for i, s in enumerate(ordonnees):
+            pans[s.piste.index] = -FAN_PAN + (2.0 * FAN_PAN) * i / (k - 1)
+    return pans
+
+
 def mix(stems: List[Stem]) -> Tuple[np.ndarray, int]:
     """Somme les stems en un bus stereo float64 (shape (n, 2)).
 
@@ -62,9 +107,11 @@ def mix(stems: List[Stem]) -> Tuple[np.ndarray, int]:
     n_max = max(s.audio.shape[0] for s in stems)
     bus = np.zeros((n_max, 2), dtype=np.float64)
 
+    # MIX-1 : pan PAR VOIX (etale les familles multi-voix, solo inchange).
+    pans = voice_pans(stems)
     for s in stems:
         gain = _GAIN_TABLE.get(s.piste.pupitre, 1.0)
-        gl, gr = _pan_gains(_PAN_TABLE.get(s.piste.pupitre, 0.0))
+        gl, gr = _pan_gains(pans[s.piste.index])
         mono = s.audio.astype(np.float64, copy=False)
         n = mono.shape[0]
         bus[:n, 0] += mono * gain * gl
