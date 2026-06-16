@@ -24,6 +24,31 @@ from .pupitre import Stem
 TARGET_LUFS = -14.0
 TARGET_PEAK_DBFS = -1.0
 
+# MIX-2 : trim de la queue. FluidSynth fast-render ajoute ~2,6 s de quasi-silence
+# (flush) apres la derniere note. On coupe ce flush en gardant la traine NATURELLE
+# des notes (tout signal au-dessus du plancher) + une marge de securite.
+TAIL_FLOOR_DBFS = -60.0   # plancher mesure : en-dessous = queue a couper
+TAIL_MARGIN_S = 0.1       # marge apres le dernier signal utile (ne tronque jamais)
+
+
+def _trim_tail_index(mono: np.ndarray, sample_rate: int,
+                     floor_dbfs: float = TAIL_FLOOR_DBFS,
+                     margin_s: float = TAIL_MARGIN_S) -> int:
+    """Index de coupe = (dernier echantillon > plancher) + marge. DETERMINISTE.
+
+    Ne coupe JAMAIS dans le signal utile : conserve la traine naturelle des notes
+    plus une marge. Si tout le signal est sous le plancher (silence), retourne la
+    longueur complete (aucun trim destructeur).
+    """
+    if mono.size == 0:
+        return 0
+    floor = 10.0 ** (floor_dbfs / 20.0)
+    idx = np.nonzero(np.abs(mono) > floor)[0]
+    if idx.size == 0:
+        return mono.shape[0]
+    end = int(idx[-1]) + 1 + int(round(margin_s * sample_rate))
+    return min(mono.shape[0], end)
+
 
 def _peak_normalize(audio: np.ndarray, target_dbfs: float) -> "tuple[np.ndarray, float]":
     peak = float(np.max(np.abs(audio))) if audio.size else 0.0
@@ -109,6 +134,12 @@ def export(
 
     normalized, loudness = normalize(bus, sample_rate)
 
+    # MIX-2 : trim de la queue (flush fast-render). Coupe master ET stems au MEME
+    # point pour rester coherents -> duree WAV = duree MIDI + traine naturelle bornee.
+    mono = normalized.mean(axis=1) if normalized.ndim == 2 else normalized
+    cut = _trim_tail_index(mono, sample_rate)
+    normalized = normalized[:cut]
+
     master_path = out / f"{basename}_master.wav"
     sf.write(str(master_path), normalized, sample_rate, subtype="PCM_16")
 
@@ -116,7 +147,7 @@ def export(
     stems_meta = []
     for s in stems:
         sp = out / f"{basename}_stem_{s.piste.stem_id}.wav"
-        sf.write(str(sp), s.audio.astype(np.float64, copy=False), sample_rate, subtype="PCM_16")
+        sf.write(str(sp), s.audio[:cut].astype(np.float64, copy=False), sample_rate, subtype="PCM_16")
         stem_paths.append(str(sp))
         stems_meta.append(
             {

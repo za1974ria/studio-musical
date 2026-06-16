@@ -73,6 +73,11 @@ def render(
         "-F", str(wav_path),         # rendu OFFLINE vers fichier
         "-r", str(sample_rate),      # sample rate fixe -> deterministe
         "-g", "0.8",                 # gain de synthese fixe
+        # MIX-2 : rendu SEC, aucune reverb/chorus non declares -> fidelite au
+        # signal MIDI. Sans ces flags, FluidSynth 2.3.4 active reverb+chorus par
+        # defaut et ajoute 2-3,6 s de queue. -R 0 = reverb off, -C 0 = chorus off.
+        "-R", "0",
+        "-C", "0",
         sf2_path,
         str(mid_path),
     ]
