@@ -34,10 +34,57 @@ _PAN_TABLE: Dict[str, float] = {
 }
 
 # Gain lineaire par pupitre (equilibre simple, fixe). Defaut = 1.0.
+# NOTE MIX-3 : cette table FIXE est conservee comme reference historique, mais
+# le mix applique desormais role_gain() (equilibre par registre/role) qui la
+# remplace. Voir role_gain ci-dessous.
 _GAIN_TABLE: Dict[str, float] = {
     "percussions": 0.85,
     "basses": 0.95,
 }
+
+# ────────────────────────────────────────────────────────────────────────────
+# MIX-3 : EQUILIBRE PAR REGISTRE / ROLE (additif/correctif, deterministe, borne)
+# ----------------------------------------------------------------------------
+# Constat (MIX-1) : le chef appliquait des gains FIXES qui ENTERRAIENT certains
+# roles : percussions a 0.85 (derbouka masquee par l'oud/bourdon) et registre
+# grave (<300 Hz) qui s'efface sur petites enceintes. MIX-3 corrige cela par une
+# regle PURE du (pupitre, registre) -> aucun random, aucune analyse dynamique du
+# contenu audio : 100% reproductible au hash.
+#
+# Toutes les valeurs sont BORNEES et DECLAREES. Aucun gain ne depasse
+# GAIN_CEILING pour ne jamais transformer le mix ; le limiteur anti-clip
+# d'ingenieur garantit ensuite 0 echantillon clippe sur le master.
+PERCU_GAIN = 1.12          # percussions DEVANT (rythme au premier plan, +2.4 dB vs 0.85)
+GRAVE_GAIN_DB = 1.5        # boost compensatoire du registre grave masque
+GRAVE_GAIN = 10.0 ** (GRAVE_GAIN_DB / 20.0)   # ~1.189 lineaire (< borne)
+GRAVE_PITCH_MAX = 55       # hauteur mediane MIDI < 55 (~G3, < 200 Hz) = registre grave
+GAIN_CEILING = 1.2         # borne haute SURE : aucun gain de role ne la depasse
+
+# Pupitres consideres graves PAR ROLE (independamment de leur registre mesure).
+_GRAVE_PUPITRES = {"basses"}
+
+
+def role_gain(stem: Stem) -> float:
+    """Gain lineaire d'un stem selon son ROLE et son REGISTRE (MIX-3).
+
+    Fonction PURE de (pupitre, mediane des hauteurs) -> deterministe au hash :
+      - percussions          -> PERCU_GAIN (devant) ;
+      - pupitre grave (basses)
+        OU registre grave mesure (mediane < GRAVE_PITCH_MAX, et stem non vide)
+                               -> GRAVE_GAIN (boost compensatoire borne) ;
+      - tout le reste (medium/aigu melodique) -> 1.0 (inchange, non denature).
+
+    Le resultat est toujours <= GAIN_CEILING (borne sure declaree).
+    """
+    pupitre = stem.piste.pupitre
+    if pupitre == "percussions":
+        return PERCU_GAIN
+    # Registre grave : par role (basses) ou par hauteur mediane mesuree.
+    # Le garde `pitches` evite de classer grave un stem sans notes (mediane 0.0).
+    pitches = stem.piste.instrument.notes
+    if pupitre in _GRAVE_PUPITRES or (pitches and _median_pitch(stem) < GRAVE_PITCH_MAX):
+        return GRAVE_GAIN
+    return 1.0
 
 
 def _pan_gains(pan: float) -> Tuple[float, float]:
@@ -110,7 +157,10 @@ def mix(stems: List[Stem]) -> Tuple[np.ndarray, int]:
     # MIX-1 : pan PAR VOIX (etale les familles multi-voix, solo inchange).
     pans = voice_pans(stems)
     for s in stems:
-        gain = _GAIN_TABLE.get(s.piste.pupitre, 1.0)
+        # MIX-3 : gain par registre/role (percussions devant, graves compenses,
+        # medium/aigu inchange) — remplace la table fixe. Coexiste avec le pan
+        # MIX-1 (gain applique AVANT le pan, comme avant).
+        gain = role_gain(s)
         gl, gr = _pan_gains(pans[s.piste.index])
         mono = s.audio.astype(np.float64, copy=False)
         n = mono.shape[0]
