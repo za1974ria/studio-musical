@@ -41,7 +41,7 @@ INTENTIONS_PATH = OUTPUT_DIR / "_intentions.json"
 # Champs « musicaux » : connus uniquement via un rapport maestro (enregistrer).
 # `indexer` ne les invente jamais — il les laisse à null s'il les ignore.
 _CHAMPS_MUSICAUX = ("intention", "ensemble", "signature", "rythme", "mode",
-                    "tonalite", "grille")
+                    "tonalite", "grille", "forme", "graine")
 # Champs sur lesquels porte la recherche plein-texte.
 _CHAMPS_RECHERCHE = ("nom", "intention", "ensemble", "mode", "signature",
                      "tonalite", "rythme")
@@ -116,6 +116,11 @@ def _entree_vide(nom: str) -> Dict:
         "mode": None,
         "tonalite": None,
         "grille": None,
+        # Brique 6.2.1 — faits STRUCTURELS additifs (null par défaut, jamais devinés).
+        # `forme` (ex. « ABA' ») n'est connu qu'au niveau structure ; `graine` est la
+        # graine algorithmique réelle de la composition. Absents -> restent null.
+        "forme": None,
+        "graine": None,
         "duree_s": None,
         "sha256_compose": None,
         "sha256_interprete": None,
@@ -291,6 +296,9 @@ def enregistrer(
     entree["mode"] = tc.get("mode")
     entree["tonalite"] = tc.get("tonalite")
     entree["grille"] = rapport.get("grille_noms") or tc.get("grille_noms")
+    # Faits structurels additifs (6.2.1) : repris du rapport s'ils existent, sinon null.
+    entree["forme"] = rapport.get("forme") if rapport.get("forme") is not None else tc.get("forme")
+    entree["graine"] = rapport.get("graine") if rapport.get("graine") is not None else tc.get("graine")
     entree["sha256_compose"] = rapport.get("composed_sha")
     entree["sha256_interprete"] = rapport.get("interprete_sha")
 

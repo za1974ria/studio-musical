@@ -13,6 +13,7 @@ par l'utilisateur.
 
 from __future__ import annotations
 
+import hashlib
 import random
 import tempfile
 from dataclasses import dataclass, field
@@ -104,6 +105,76 @@ def composer(
     return midi
 
 
+def _mode_depuis_tonalite(tonalite: Optional[str]) -> Optional[str]:
+    """Lit LITTERALEMENT le mode dans le nom de tonalite (jamais devine).
+
+    « ré mineur » -> « mineur », « do majeur » -> « majeur ». Si le mot n'y figure
+    pas explicitement, retourne None (aucune invention).
+    """
+    if not tonalite:
+        return None
+    t = tonalite.lower()
+    if "mineur" in t:
+        return "mineur"
+    if "majeur" in t:
+        return "majeur"
+    return None
+
+
+def persister_metadonnees(
+    composition: Composition,
+    basename: str,
+    out_dir: Optional[Union[str, Path]] = None,
+    forme: Optional[str] = None,
+    catalogue_path: Optional[Union[str, Path]] = None,
+) -> dict:
+    """Persiste les FAITS MUSICAUX REELS d'une `Composition` dans le catalogue galerie.
+
+    BRIQUE 6.2.1 — pont de persistance. Ne persiste QUE des champs reellement
+    produits par la `Composition` ; un fait absent reste null (ZERO invention) :
+      - intention : TOUJOURS null ici (jamais devinee ; seules les intentions
+        reellement saisies par l'utilisateur sont enregistrees ailleurs) ;
+      - mode : lu LITTERALEMENT du nom de tonalite, sinon null ;
+      - forme : fait STRUCTUREL connu seulement de l'appelant (ex. « ABA' ») ;
+        non fourni -> null (jamais deduit) ;
+      - graine : graine algorithmique reelle de la composition.
+    Passe par le chemin OFFICIEL `bibliothecaire.enregistrer` (cle = nom de base du
+    master) -> IDEMPOTENT : re-persister la meme composition laisse UNE seule entree
+    identique. Retourne l'entree ecrite.
+    """
+    from .skills import bibliothecaire  # import tardif : composition reste decouple
+
+    out = Path(out_dir) if out_dir is not None else bibliothecaire.OUTPUT_DIR
+    cat = Path(catalogue_path) if catalogue_path is not None else bibliothecaire.CATALOGUE_PATH
+
+    master = out / f"{basename}_master.wav"
+    pdf = out / f"{basename}_partition.pdf"
+
+    # Rapport au FORMAT attendu par enregistrer() (memes cles que la chaine maestro),
+    # rempli UNIQUEMENT de faits reels de la Composition. Champ absent -> None.
+    rapport = {
+        "nom": basename,
+        "intention": None,  # jamais inventee
+        "ensemble_nom": composition.ensemble_nom,
+        "signature_str": compositeur.signature_label(composition.signature),
+        "rythme": composition.rythme_vivant,
+        "grille_noms": list(composition.grille),
+        "forme": forme,
+        "graine": composition.graine,
+        "composed_sha": composition.sha256,
+        "interprete_sha": None,
+        "composed_path": None,
+        "interprete_path": None,
+        "master_path": str(master) if master.is_file() else None,
+        "pdf_path": str(pdf) if pdf.is_file() else None,
+        "traduction": {
+            "mode": _mode_depuis_tonalite(composition.tonalite),
+            "tonalite": composition.tonalite,
+        },
+    }
+    return bibliothecaire.enregistrer(rapport, catalogue_path=cat)
+
+
 def rendre_composition(
     basename: str,
     out_dir: Optional[Union[str, Path]] = None,
@@ -116,6 +187,7 @@ def rendre_composition(
     signature: Tuple[int, int] = (4, 4),
     rythme: Optional[str] = None,
     grille_accords: Optional[Sequence[Tuple[str, frozenset]]] = None,
+    persister: bool = False,
 ) -> Tuple[dict, Composition]:
     """Compose puis REND via la chaine existante (compose -> .mid -> studio.render).
 
@@ -123,6 +195,11 @@ def rendre_composition(
     QUEL (tout le pipeline + l'expressivite 5A si `profil_expressif` est fourni).
     Ne modifie pas render() ni le rendu des partitions utilisateur. Retourne le
     dict de render et la metadata Composition. Le .mid temporaire est nettoye.
+
+    `persister` (6.2.1, defaut False -> comportement historique EXACT, rien ne change) :
+    si True, persiste APRES rendu les faits musicaux reels de la Composition dans le
+    catalogue galerie (cf. `persister_metadonnees`). `forme` reste null ici : une
+    composition simple n'a pas de forme structurelle (jamais devinee).
     """
     from . import studio  # import tardif : render() reste decouple de composition
 
@@ -140,6 +217,8 @@ def rendre_composition(
         resultat = studio.render(
             comp.chemin, basename=basename, profil_expressif=profil_expressif, **render_kwargs
         )
+        if persister:
+            persister_metadonnees(comp, basename, out_dir=out_dir, forme=None)
     return resultat, comp
 
 
@@ -343,3 +422,113 @@ def composer_structure(
         out.parent.mkdir(parents=True, exist_ok=True)
         pm.write(str(out))
     return pm
+
+
+def composer_structure_detaille(
+    plan: Sequence[Section],
+    tonalite: str = "ré mineur",
+    tempo: float = 92.0,
+    ensemble: Union[str, Ensemble] = "quatuor",
+    signature: Tuple[int, int] = (4, 4),
+    rythme: Optional[str] = None,
+    sortie: Optional[Union[str, Path]] = None,
+) -> Tuple[pretty_midi.PrettyMIDI, Composition]:
+    """Comme `composer_structure`, mais retourne AUSSI une `Composition` de FAITS REELS.
+
+    `composer_structure` ne renvoie que le PrettyMIDI ; pour persister les metadonnees
+    (Brique 6.2.1) il faut une `Composition`. On la construit a partir de faits
+    REELLEMENT mesures sur la piece assemblee — aucun champ invente :
+      - tonalite / tempo / signature / ensemble : parametres reels de l'assemblage ;
+      - grille : grille assemblee REELLE (1 accord par mesure, sections concatenees) ;
+      - graine : graine de la section INITIALE (theme A) — graine thematique de la piece ;
+      - mesures : somme reelle des mesures des sections ;
+      - notes / voix : comptes REELS sur le MIDI assemble ;
+      - fautes_harmoniques : VERIFIEES (verifier_harmonie sur la grille assemblee) ;
+      - sha256 : sha256 REEL du .mid ecrit (deterministe : meme plan -> meme sha).
+    Deterministe : meme plan + memes parametres -> meme `Composition`.
+    """
+    if not plan:
+        raise ValueError("plan vide : au moins une section requise")
+    ens = _ensemble_resolu(ensemble)
+
+    nettoyer = False
+    if sortie is None:
+        tmp = tempfile.NamedTemporaryFile(suffix=".mid", delete=False)
+        tmp.close()
+        chemin: Path = Path(tmp.name)
+        nettoyer = True
+    else:
+        chemin = Path(sortie)
+
+    pm = composer_structure(
+        plan, tonalite=tonalite, tempo=tempo, ensemble=ens,
+        signature=signature, rythme=rythme, sortie=chemin,
+    )
+    grille = grille_assemblee(plan, signature)  # [(nom, pcs), ...] reel
+    total, fautes, _ = compositeur.verifier_harmonie(chemin, grille)
+    sha = hashlib.sha256(Path(chemin).read_bytes()).hexdigest()
+
+    comp = Composition(
+        chemin=str(chemin),
+        voix=len(pm.instruments),
+        notes=total,
+        mesures=sum(s.nb_mesures for s in plan),
+        fautes_harmoniques=fautes,
+        sha256=sha,
+        tonalite=tonalite,
+        tempo=tempo,
+        graine=plan[0].graine,  # graine thematique (section A) — fait reel du plan
+        grille=[nom for nom, _ in grille],
+        ensemble_nom=ens.nom,
+        pupitres=compositeur.decrire_ensemble(ens)["pupitres"],
+        signature=signature,
+        rythme_vivant=rythme,
+    )
+    if nettoyer:
+        try:
+            Path(chemin).unlink()
+        except OSError:
+            pass
+    return pm, comp
+
+
+def rendre_structure(
+    plan: Sequence[Section],
+    basename: str,
+    out_dir: Optional[Union[str, Path]] = None,
+    profil_expressif=None,
+    forme: Optional[str] = None,
+    tonalite: str = "ré mineur",
+    tempo: float = 92.0,
+    ensemble: Union[str, Ensemble] = "quatuor",
+    signature: Tuple[int, int] = (4, 4),
+    rythme: Optional[str] = None,
+    persister: bool = False,
+) -> Tuple[dict, Composition]:
+    """Equivalent structure de `rendre_composition` : assemble un plan puis REND.
+
+    Ecrit la piece assemblee dans un .mid temporaire et la passe a studio.render TEL
+    QUEL. Retourne (dict de render, Composition de faits reels).
+
+    `persister` (6.2.1, defaut False -> comportement historique EXACT) : si True,
+    persiste APRES rendu les faits musicaux reels + `forme` (fait structurel fourni
+    par l'appelant, ex. « ABA' » ; non fourni -> null, jamais deduit).
+    """
+    from . import studio  # import tardif : render() reste decouple de composition
+
+    render_kwargs = {}
+    if out_dir is not None:
+        render_kwargs["out_dir"] = out_dir
+
+    with tempfile.TemporaryDirectory() as d:
+        chemin = Path(d) / f"{basename}.mid"
+        _, comp = composer_structure_detaille(
+            plan, tonalite=tonalite, tempo=tempo, ensemble=ensemble,
+            signature=signature, rythme=rythme, sortie=chemin,
+        )
+        resultat = studio.render(
+            comp.chemin, basename=basename, profil_expressif=profil_expressif, **render_kwargs
+        )
+        if persister:
+            persister_metadonnees(comp, basename, out_dir=out_dir, forme=forme)
+    return resultat, comp

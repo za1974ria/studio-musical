@@ -24,9 +24,10 @@ OUTPUT = REPO_ROOT / "output"
 INTENTIONS = OUTPUT / "_intentions.json"
 
 # Clés attendues d'une entrée (schéma complet, honnête).
+# 6.2.1 : ajout additif des faits structurels « forme » et « graine » (null par défaut).
 _SCHEMA = {"nom", "intention", "date_iso", "ensemble", "signature", "rythme",
-           "mode", "tonalite", "grille", "duree_s", "sha256_compose",
-           "sha256_interprete", "a_pdf", "chemins"}
+           "mode", "tonalite", "grille", "forme", "graine", "duree_s",
+           "sha256_compose", "sha256_interprete", "a_pdf", "chemins"}
 
 
 @pytest.fixture()
