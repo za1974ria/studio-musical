@@ -1109,6 +1109,30 @@ def api_editeur_percussions(_: str = Depends(exiger_auth)) -> Dict:
     return _catalogue_percussions()
 
 
+@app.get("/api/soundfonts")
+def api_soundfonts(_: str = Depends(exiger_auth)) -> Dict:
+    """Registre NOMMÉ des soundfonts RÉELLEMENT présentes (lecture seule, Brique tuyauterie).
+
+    Expose `technicien.registre_soundfonts()` enrichi du nombre de presets RÉELS lus
+    de chaque SF2 (`n_presets = len(_programmes_soundfont(chemin))`). N'invente aucune
+    entrée : seule une soundfont dont le fichier existe figure ici. Cet endpoint NE
+    CHANGE RIEN au rendu (la génération reste strictement identique) ; il ne fait que
+    refléter le disque. `actif_defaut` = "gm" (le GM résolu par find_soundfont)."""
+    registre = technicien.registre_soundfonts()
+    soundfonts = []
+    for entree in registre.values():
+        chemin = entree.get("chemin")
+        # Presets RÉELS lus du SF2 (jamais inventés) ; 0 si illisible/absent.
+        n_presets = len(_programmes_soundfont(chemin)) if chemin else 0
+        soundfonts.append({
+            "nom": entree["nom"],
+            "present": entree["present"],
+            "origine": entree["origine"],
+            "n_presets": n_presets,
+        })
+    return {"actif_defaut": "gm", "soundfonts": soundfonts}
+
+
 @app.post("/api/editeur/composer")
 def api_editeur_composer(demande: DemandeEditeur, _: str = Depends(exiger_auth)) -> Dict:
     """Rend une mélodie de l'éditeur via la chaîne EXISTANTE (1 voix OU polyphonie).

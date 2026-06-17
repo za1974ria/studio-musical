@@ -23,6 +23,12 @@ SF2_CANDIDATES = (
     "/usr/share/sounds/sf2/TimGM6mb.sf2",
 )
 
+# Dossier des soundfonts custom versionnees dans le repo. On y DEPOSE des .sf2
+# (ex. timbres maghrebins) ; le nom de fichier (sans extension) devient le nom de
+# la soundfont dans le registre. FluidR3 (GM systeme) n'y est JAMAIS copie : il
+# reste a son emplacement systeme, reference par chemin (cf. find_soundfont).
+SOUNDFONTS_DIR = REPO_ROOT / "soundfonts"
+
 # Binaire fluidsynth vendorise localement (extrait par install.sh, non-root).
 VENDORED_FLUIDSYNTH = REPO_ROOT / "vendor" / "fluidsynth" / "usr" / "bin" / "fluidsynth"
 
@@ -91,6 +97,67 @@ def find_soundfont() -> Optional[str]:
         if cand and Path(cand).is_file():
             return cand
     return None
+
+
+def registre_soundfonts() -> dict:
+    """Construit le registre NOMME des soundfonts REELLEMENT presentes sur disque.
+
+    - Entree "gm" : presente uniquement si find_soundfont() retourne un chemin
+      existant (le GM systeme/config, reference par chemin, jamais copie).
+    - Une entree par fichier *.sf2 reellement present dans SOUNDFONTS_DIR ; le nom
+      de fichier sans extension devient le nom de la soundfont.
+    - Aucune entree fantome : `present` est teste par Path(...).is_file(), jamais
+      suppose. Dossier soundfonts/ absent ou vide => le registre ne contient QUE "gm".
+
+    Retourne {nom: {"nom", "chemin", "present", "origine"}}.
+    """
+    registre: dict = {}
+
+    # 1) GM par defaut (source unique : find_soundfont, INCHANGEE).
+    gm = find_soundfont()
+    if gm and Path(gm).is_file():
+        registre["gm"] = {
+            "nom": "gm",
+            "chemin": gm,
+            "present": True,
+            "origine": "systeme/config",
+        }
+
+    # 2) Soundfonts custom reellement deposees dans soundfonts/ (nom = stem du .sf2).
+    if SOUNDFONTS_DIR.is_dir():
+        for sf2 in sorted(SOUNDFONTS_DIR.glob("*.sf2")):
+            if not sf2.is_file():
+                continue
+            nom = sf2.stem
+            # Le nom reserve "gm" reste celui du GM systeme : on ne l'ecrase pas avec
+            # un fichier local homonyme (le GM par defaut reste autoritaire et honnete).
+            if nom == "gm" and "gm" in registre:
+                continue
+            registre[nom] = {
+                "nom": nom,
+                "chemin": str(sf2),
+                "present": True,
+                "origine": "dossier soundfonts",
+            }
+    return registre
+
+
+def resoudre_soundfont(nom: Optional[str] = None) -> Optional[str]:
+    """Resout un nom de soundfont vers un chemin SF2 reel (ou None si aucun GM).
+
+    - nom None / "gm" / inconnu  -> find_soundfont() (GM par defaut, fallback honnete).
+    - nom present dans le registre -> son chemin reel teste sur disque.
+
+    Ne leve JAMAIS sur un nom inconnu : repli silencieux sur le GM par defaut, pas de
+    crash, jamais de chemin fabrique.
+    """
+    if nom is None or nom == "gm":
+        return find_soundfont()
+    entree = registre_soundfonts().get(nom)
+    if entree and entree.get("present"):
+        return entree["chemin"]
+    # Nom inconnu / absent : fallback GM honnete.
+    return find_soundfont()
 
 
 def _python_libs() -> dict:
