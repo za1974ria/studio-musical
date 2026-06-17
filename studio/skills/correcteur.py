@@ -140,6 +140,8 @@ def _deduire_grille(
 
     par_mesure: List[List[Tuple[int, float]]] = [[] for _ in range(n_mes)]
     for inst in pm.instruments:
+        if inst.is_drum:
+            continue  # la batterie (canal 10) n'a pas de classe de hauteur harmonique
         for note in inst.notes:
             m = compositeur._index_mesure(note.start, downbeats)
             par_mesure[m].append((note.pitch, note.start))
@@ -208,6 +210,8 @@ def corriger(
     corrections: List[Dict] = []
     n_notes = 0
     for vi, inst in enumerate(pm.instruments):
+        if inst.is_drum:
+            continue  # batterie (canal 10) : le pitch désigne une pièce de kit, pas une hauteur
         for note in inst.notes:
             n_notes += 1
             m = compositeur._index_mesure(note.start, downbeats)

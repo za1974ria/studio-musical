@@ -444,6 +444,8 @@ def verifier_harmonie(
     total = 0
     fautes: List[str] = []
     for inst in pm.instruments:
+        if inst.is_drum:
+            continue  # batterie (canal 10) : pitch = pièce de kit, hors logique harmonique
         for note in inst.notes:
             total += 1
             m = _index_mesure(note.start, downbeats)

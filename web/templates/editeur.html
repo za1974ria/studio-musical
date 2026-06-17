@@ -22,13 +22,13 @@
 
   <main class="scene">
     <header class="hero hero--editeur">
-      <p class="hero__kicker"><a class="lien-retour" href="/">← le studio</a> · brique 4</p>
+      <p class="hero__kicker"><a class="lien-retour" href="/">← le studio</a> · brique 5</p>
       <h1 class="hero__title">ÉDITEUR</h1>
       <p class="hero__subtitle">
         cliquez le clavier&nbsp;· les notes se posent sur la portée&nbsp;· le studio les joue
       </p>
       <p class="editeur__perimetre">
-        1 à 4 voix simultanées · durées variées + silences · un timbre GM par voix (presets réels de la soundfont)
+        1 à 4 voix simultanées · durées variées + silences · un timbre GM par voix · une voix batterie (canal 10) — presets réels de la soundfont
       </p>
     </header>
 
@@ -47,14 +47,21 @@
         <div id="voix-onglets" class="voix-onglets"></div>
         <button id="btn-ajouter-voix" type="button" class="bouton-discret">+ ajouter une voix</button>
       </div>
-      <div class="voix-instrument">
+      <div id="voix-instrument" class="voix-instrument">
         <label for="instrument-actif" class="voix-instrument__label">timbre de la voix active :</label>
         <select id="instrument-actif" class="instrument-select" aria-label="instrument de la voix active"></select>
         <span id="instrument-erreur" class="atelier__erreur" hidden></span>
       </div>
+      <div class="voix-batterie">
+        <button id="btn-batterie" type="button" class="bouton-discret" aria-pressed="false" disabled>
+          passer en batterie (canal 10)
+        </button>
+        <span class="voix-batterie__aide">une seule voix peut être la batterie (canal 10, unique en GM).</span>
+      </div>
       <p class="voix-aide">
         une voix = une mélodie ; 2 à 4 voix sonnent simultanément, chacune avec SON timbre.
         cliquez une voix pour l'éditer — le clavier, les durées et l'instrument s'appliquent à la voix active.
+        une voix passée en batterie pose des pièces de kit (canal 10) au lieu de hauteurs.
       </p>
     </section>
 
@@ -78,9 +85,20 @@
     </section>
 
     <!-- ═══════════════ CLAVIER PIANO CLIQUABLE (C4–B5) ═══════════════ -->
-    <section class="editeur-bloc">
+    <section id="bloc-clavier" class="editeur-bloc">
       <h2 class="section-titre">le clavier</h2>
       <div id="clavier" class="clavier" role="group" aria-label="clavier piano deux octaves (Do4 à Si5)"></div>
+    </section>
+
+    <!-- ═══════════════ BATTERIE — PIÈCES DE KIT (canal 10, Brique 5) ═══════════════ -->
+    <section id="bloc-percussions" class="editeur-bloc" hidden>
+      <h2 class="section-titre">la batterie</h2>
+      <p class="voix-aide">
+        cliquez une pièce de kit pour la poser sur le canal 10 (la durée active s'applique).
+      </p>
+      <div id="percussions-picker" class="percussions" role="group" aria-label="pièces de batterie (canal 10)"></div>
+      <p id="percussions-source" class="percussions-source"></p>
+      <p id="percussions-erreur" class="atelier__erreur" hidden></p>
     </section>
 
     <!-- ═══════════════ ACTIONS ═══════════════ -->

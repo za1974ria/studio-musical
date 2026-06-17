@@ -29,10 +29,12 @@
   const VOIX_MAX = 4;
   const INSTRUMENT_DEFAUT = "piano"; // program 0 — aligné sur le backend
 
-  // État : liste de voix, chacune = {elements:[{note,duree}], instrument:"clé"}.
-  // On démarre à UNE voix : tant qu'il n'y en a qu'une, on reste en mode mono
-  // (envoi `notes` + `instrument`, rétrocompat Brique 1/2). Ajouter une voix -> polyphonie.
-  const voix = [{ elements: [], instrument: INSTRUMENT_DEFAUT }];
+  // État : liste de voix. Voix mélodique = {elements:[{note,duree}], instrument, batterie:false}.
+  // Voix batterie (Brique 5) = {elements:[{pitch_percu,duree}], batterie:true} -> canal 10.
+  // On démarre à UNE voix mélodique : tant qu'il n'y en a qu'une (non batterie), on reste
+  // en mode mono (envoi `notes` + `instrument`, rétrocompat Brique 1/2). Ajouter une voix
+  // -> polyphonie ; une seule voix peut passer en batterie (canal 10 unique en GM).
+  const voix = [{ elements: [], instrument: INSTRUMENT_DEFAUT, batterie: false }];
   let voixActive = 0;
   let dureeBase = "noire"; // base sélectionnée dans la palette
   let pointee = false;     // toggle pointée
@@ -40,6 +42,11 @@
   // gm_program, disponible}). Vide tant que le fetch n'a pas répondu.
   let instruments = [];
   const instrumentParCle = {};
+  // Brique 5 — pièces de batterie RÉELLES (canal 10) chargées depuis l'API.
+  let percussions = [];          // [{nom, pitch, disponible}]
+  let percussionsSource = "";    // source DÉCLARÉE par l'API (jamais supposée)
+  let percussionsKitOk = false;  // un kit est-il réellement présent dans la soundfont ?
+  const percussionParPitch = {};
 
   const $ = (id) => document.getElementById(id);
   const porteeDiv = $("portee");
@@ -53,8 +60,14 @@
 
   // La séquence d'éléments de la voix active (le clavier/les durées agissent ici).
   const seqActive = () => voix[voixActive].elements;
+  const estBatterie = (i) => !!voix[i].batterie;
   const nomInstrument = (cle) =>
     (instrumentParCle[cle] && instrumentParCle[cle].nom_fr) || cle;
+  // Étiquette d'une voix (mélodique -> nom d'instrument ; batterie -> canal 10).
+  const etiquetteVoix = (v) =>
+    v.batterie ? "Batterie (canal 10)" : nomInstrument(v.instrument);
+  const nomPercussion = (pitch) =>
+    (percussionParPitch[pitch] && percussionParPitch[pitch].nom) || `pièce ${pitch}`;
 
   // Durée effective = base (+ « . » si pointée applicable).
   function dureeActive() {
@@ -107,12 +120,24 @@
   }
 
   function ajouter(note) {
+    if (estBatterie(voixActive)) return; // le clavier mélodique n'agit pas en batterie
     seqActive().push({ note, duree: dureeActive() });
     rafraichir();
   }
 
+  // Brique 5 : pose une frappe de batterie (pièce de kit au pitch GM) dans la voix active.
+  function ajouterPercussion(pitch) {
+    if (!estBatterie(voixActive)) return;
+    seqActive().push({ pitch_percu: pitch, duree: dureeActive() });
+    rafraichir();
+  }
+
   function ajouterSilence() {
-    seqActive().push({ note: "rest", duree: dureeActive() });
+    if (estBatterie(voixActive)) {
+      seqActive().push({ pitch_percu: "rest", duree: dureeActive() });
+    } else {
+      seqActive().push({ note: "rest", duree: dureeActive() });
+    }
     rafraichir();
   }
 
@@ -129,8 +154,33 @@
   // ── Gestion des voix (Brique 3) ──────────────────────────────────────────────
   function ajouterVoix() {
     if (voix.length >= VOIX_MAX) return;
-    voix.push({ elements: [], instrument: INSTRUMENT_DEFAUT });
+    voix.push({ elements: [], instrument: INSTRUMENT_DEFAUT, batterie: false });
     voixActive = voix.length - 1; // on bascule sur la nouvelle voix
+    rafraichir();
+  }
+
+  // Brique 5 : bascule la voix active en mode batterie (canal 10) ou la repasse en
+  // mélodique. Garde-fou front : une SEULE voix batterie (le canal 10 est unique en GM).
+  function basculerBatterie() {
+    const v = voix[voixActive];
+    if (!v.batterie) {
+      const dejaBatterie = voix.findIndex((x, i) => i !== voixActive && x.batterie);
+      if (dejaBatterie !== -1) {
+        afficherErreur(
+          `Une seule voix batterie possible (canal 10 unique) — la voix ${dejaBatterie + 1} l'occupe déjà.`
+        );
+        return;
+      }
+      if (!percussionsKitOk) {
+        afficherErreur(
+          "Batterie indisponible : aucun kit de percussion détecté dans la soundfont active."
+        );
+        return;
+      }
+    }
+    erreur.hidden = true;
+    v.batterie = !v.batterie;
+    v.elements.length = 0; // la sémantique des éléments change -> on repart propre
     rafraichir();
   }
 
@@ -155,10 +205,10 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "voix-onglet__sel";
-      // L'onglet montre l'instrument RÉEL de la voix + son nombre d'éléments.
+      // L'onglet montre le timbre RÉEL de la voix (ou « batterie ») + nb d'éléments.
       btn.innerHTML =
         `<span class="voix-onglet__titre">Voix ${i + 1}</span>` +
-        `<span class="voix-onglet__instr">${nomInstrument(seq.instrument)} · ${seq.elements.length}</span>`;
+        `<span class="voix-onglet__instr">${etiquetteVoix(seq)} · ${seq.elements.length}</span>`;
       btn.setAttribute("aria-pressed", String(i === voixActive));
       btn.addEventListener("click", () => selectVoix(i));
       chip.appendChild(btn);
@@ -242,6 +292,77 @@
     select.value = voix[voixActive].instrument;
   }
 
+  // ── Percussions (Brique 5 — canal 10) ─────────────────────────────────────────
+  async function chargerPercussions() {
+    const err = $("percussions-erreur");
+    try {
+      const rep = await fetch("/api/editeur/percussions");
+      if (!rep.ok) throw new Error(`HTTP ${rep.status}`);
+      const data = await rep.json();
+      percussions = data.pieces || [];
+      percussionsSource = data.source || "";
+      percussionsKitOk = !!data.kit_sf2_detecte;
+    } catch (e) {
+      // On NE simule pas un kit : on le déclare indisponible honnêtement.
+      err.hidden = false;
+      err.textContent = `Catalogue de batterie indisponible (${e}). Le mode batterie reste désactivé.`;
+      percussionsKitOk = false;
+      majBoutonBatterie();
+      return;
+    }
+    percussions.forEach((p) => (percussionParPitch[p.pitch] = p));
+    construirePicker();
+    // Source DÉCLARÉE telle quelle (lue du SF2 vs table GM standard) — jamais masquée.
+    const src = $("percussions-source");
+    if (src) src.textContent = percussionsSource ? `pièces : ${percussionsSource}` : "";
+    majBoutonBatterie();
+    rafraichir();
+  }
+
+  function construirePicker() {
+    const picker = $("percussions-picker");
+    if (!picker) return;
+    picker.innerHTML = "";
+    for (const p of percussions) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "percu";
+      b.dataset.pitch = String(p.pitch);
+      b.disabled = !p.disponible; // indisponible -> grisé (jamais « vert supposé »)
+      b.title = p.disponible ? `pitch GM ${p.pitch}` : "indisponible dans la soundfont active";
+      b.innerHTML =
+        `<span class="percu__nom">${p.nom}</span>` +
+        `<span class="percu__pitch">${p.pitch}</span>`;
+      b.addEventListener("click", () => ajouterPercussion(p.pitch));
+      picker.appendChild(b);
+    }
+  }
+
+  // Le bouton bascule est désactivé tant qu'aucun kit n'est réellement disponible.
+  function majBoutonBatterie() {
+    const btn = $("btn-batterie");
+    if (!btn) return;
+    const v = voix[voixActive];
+    const actif = !!v.batterie;
+    btn.classList.toggle("bouton-discret--actif", actif);
+    btn.setAttribute("aria-pressed", String(actif));
+    btn.disabled = !actif && !percussionsKitOk;
+    btn.textContent = actif ? "batterie : activée (canal 10)" : "passer en batterie (canal 10)";
+  }
+
+  // Affiche le clavier OU le sélecteur de percussions selon le mode de la voix active.
+  function majModeSaisie() {
+    const v = voix[voixActive];
+    const batt = !!v.batterie;
+    const blocClavier = $("bloc-clavier");
+    const blocPercu = $("bloc-percussions");
+    const blocInstr = $("voix-instrument");
+    if (blocClavier) blocClavier.hidden = batt;
+    if (blocPercu) blocPercu.hidden = !batt;
+    if (blocInstr) blocInstr.hidden = batt; // timbre GM inutile en batterie
+    majBoutonBatterie();
+  }
+
   // ── Palette de durées ───────────────────────────────────────────────────────
   function majPalette() {
     for (const b of document.querySelectorAll(".duree")) {
@@ -254,21 +375,28 @@
     $("duree-active").textContent = `durée active : ${dureeActive()}`;
   }
 
+  // Aperçu textuel d'un élément (mélodique : note/durée ; batterie : pièce/durée).
+  function apercuElement(el) {
+    if (el && el.pitch_percu !== undefined) {
+      return el.pitch_percu === "rest" ? `⌿${el.duree}` : `${nomPercussion(el.pitch_percu)}/${el.duree}`;
+    }
+    return el.note === "rest" ? `⌿${el.duree}` : `${el.note}/${el.duree}`;
+  }
+
   function rafraichir() {
     const seq = seqActive();
     const n = seq.length;
     const prefixe = voix.length > 1 ? `voix ${voixActive + 1} — ` : "";
+    const cible = estBatterie(voixActive) ? "cliquez une pièce de batterie" : "cliquez le clavier";
     if (n === 0) {
-      sequenceTexte.textContent =
-        `${prefixe}aucun élément — choisissez une durée puis cliquez le clavier.`;
+      sequenceTexte.textContent = `${prefixe}aucun élément — choisissez une durée puis ${cible}.`;
     } else {
-      const apercu = seq
-        .map((el) => (el.note === "rest" ? `⌿${el.duree}` : `${el.note}/${el.duree}`))
-        .join("  ");
+      const apercu = seq.map(apercuElement).join("  ");
       sequenceTexte.textContent = `${prefixe}${n} élément${n > 1 ? "s" : ""} : ${apercu}`;
     }
     majOnglets();
     majSelectInstrument();
+    majModeSaisie();
     majPalette();
     dessinerPortee();
   }
@@ -278,10 +406,26 @@
     const fig = FIGURES[el.duree];
     const codeDot = fig.dot ? "d" : "";
     const couleur = actif ? "#ece6d8" : "#9c958475"; // voix inactive : estompée
-    if (el.note === "rest") {
+    const estRest = el.note === "rest" || el.pitch_percu === "rest";
+    if (estRest) {
       const sn = new VF.StaveNote({ keys: ["b/4"], duration: `${fig.vf}${codeDot}r` });
       if (fig.dot) VF.Dot.buildAndAttach([sn], { all: true });
       sn.setStyle({ fillStyle: actif ? "#b8b0a0" : "#9c958475", strokeStyle: actif ? "#b8b0a0" : "#9c958475" });
+      return sn;
+    }
+    // Brique 5 — frappe de batterie : tête de note sur une ligne fixe, annotée du
+    // pitch GM de la pièce (le nom complet figure dans le sélecteur et l'aperçu).
+    if (el.pitch_percu !== undefined) {
+      const sn = new VF.StaveNote({ keys: ["b/4"], duration: `${fig.vf}${codeDot}`, clef: "treble" });
+      if (fig.dot) VF.Dot.buildAndAttach([sn], { all: true });
+      try {
+        const ann = new VF.Annotation(String(el.pitch_percu));
+        if (VF.Annotation.VerticalJustify) {
+          ann.setVerticalJustification(VF.Annotation.VerticalJustify.BOTTOM);
+        }
+        sn.addModifier(ann, 0);
+      } catch (_) { /* annotation indisponible : on garde la tête de note seule */ }
+      sn.setStyle({ fillStyle: couleur, strokeStyle: couleur });
       return sn;
     }
     const m = /^([A-G])(#|b)?([2-6])$/.exec(el.note);
@@ -396,23 +540,34 @@
       if (Array.isArray(d.notes_refusees)) {
         return `${d.message} Refusées : ${d.notes_refusees.join(", ")}`;
       }
+      if (Array.isArray(d.percussions_refusees)) {
+        const liste = d.percussions_refusees
+          .map((e) => `${(e && (e.pitch_percu ?? e.note)) ?? "?"}/${(e && e.duree) || "?"}`)
+          .join(", ");
+        return `${d.message} Refusées : ${liste}`;
+      }
       if (typeof d.message === "string") return d.message;
     }
     if (typeof d === "string") return d;
     return `Erreur serveur (HTTP ${status}).`;
   }
 
+  // Sérialise une voix pour l'API : batterie -> {batterie, elements} (canal 10) ;
+  // mélodique -> {elements, instrument}.
+  function voixVersPayload(v) {
+    return v.batterie
+      ? { batterie: true, elements: v.elements }
+      : { elements: v.elements, instrument: v.instrument };
+  }
+
   // Construit le corps de requête selon le nombre de voix (routage honnête).
   function corpsRequete(nom) {
-    if (voix.length === 1) {
-      // Mode mono : champ `notes` + `instrument` (rétrocompat Brique 1/2).
+    if (voix.length === 1 && !voix[0].batterie) {
+      // Mode mono mélodique : champ `notes` + `instrument` (rétrocompat Brique 1/2).
       return { notes: voix[0].elements, instrument: voix[0].instrument, nom };
     }
-    // Mode polyphonie : 2 à 4 voix, chacune {elements, instrument}.
-    return {
-      voix: voix.map((v) => ({ elements: v.elements, instrument: v.instrument })),
-      nom,
-    };
+    // Polyphonie et/ou batterie (Brique 5) : on passe par `voix` (une seule batterie).
+    return { voix: voix.map(voixVersPayload), nom };
   }
 
   function totalElements() {
@@ -474,9 +629,13 @@
     let partieVoix = "";
     if (data.n_voix != null) {
       // Timbres RÉELLEMENT appliqués par voix (clé + nom français renvoyés par l'API).
-      const timbres = (data.instruments_par_voix || [])
-        .map((it, k) => `voix ${k + 1} : ${it.nom_fr}`)
-        .join(", ");
+      const lignes = (data.instruments_par_voix || [])
+        .map((it, k) => `voix ${k + 1} : ${it.nom_fr}`);
+      if (data.batterie) {
+        // Faits réels de la batterie (canal 10 + nb de frappes), jamais supposés.
+        lignes.push(`batterie : ${data.batterie.n_frappes} frappe(s) sur canal ${data.batterie.canal_gm}`);
+      }
+      const timbres = lignes.join(", ");
       partieVoix =
         `${data.n_voix} voix mixées (${data.elements_par_voix.join(" + ")} éléments` +
         (timbres ? ` — ${timbres}` : "") +
@@ -533,6 +692,7 @@
     $("btn-effacer-derniere").addEventListener("click", effacerDerniere);
     $("btn-tout-effacer").addEventListener("click", toutEffacer);
     $("btn-ajouter-voix").addEventListener("click", ajouterVoix);
+    $("btn-batterie").addEventListener("click", basculerBatterie);
     $("instrument-actif").addEventListener("change", (e) => {
       voix[voixActive].instrument = e.target.value; // timbre de la voix active
       rafraichir();
@@ -540,7 +700,8 @@
     $("form-editeur").addEventListener("submit", jouerAuStudio);
     window.addEventListener("resize", dessinerPortee);
 
-    chargerInstruments(); // catalogue RÉEL (async) ; le piano reste le défaut
+    chargerInstruments();  // catalogue RÉEL (async) ; le piano reste le défaut
+    chargerPercussions();  // pièces de batterie RÉELLES (canal 10), source déclarée
     rafraichir();
   });
 })();

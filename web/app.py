@@ -215,6 +215,158 @@ def _catalogue_instruments() -> Dict:
     return {"soundfont": sf2, "n": len(entrees), "instruments": entrees}
 
 
+# ══════════════════════════════════════════════════════════════════════════════
+#  Brique 5 — BATTERIE (canal 10 GM / index 9 0-based)
+# ══════════════════════════════════════════════════════════════════════════════
+# En General MIDI, le canal 10 est réservé à la percussion : le « program » n'a pas
+# de sens, c'est la HAUTEUR de chaque note (35–81) qui choisit la pièce de kit. La
+# table ci-dessous est la cartographie GM Percussion STANDARD (pitch -> nom français).
+#
+# HONNÊTETÉ — source de la disponibilité : le kit batterie de FluidR3 vit en BANQUE
+# 128 (pas la banque 0 des instruments mélodiques). Le sous-chunk `phdr` du SF2 ne
+# liste que des PRESETS de banque, JAMAIS les key-ranges des échantillons : on ne
+# peut donc PAS prouver la présence pièce-par-pièce (pitch 35–81) depuis le phdr.
+# On lit RÉELLEMENT du SF2 la seule chose prouvable — la présence d'une banque de
+# percussion (128) — et on la DÉCLARE ; la disponibilité pièce-par-pièce s'appuie
+# alors sur cette table GM standard, jamais présentée comme « lue du SF2 ».
+PERCUSSIONS_GM = {
+    35: "Grosse caisse (acoustique)",
+    36: "Grosse caisse 1",
+    37: "Rim shot (baguette sur cercle)",
+    38: "Caisse claire (acoustique)",
+    39: "Claquement de mains",
+    40: "Caisse claire (électrique)",
+    41: "Tom basse grave",
+    42: "Charleston fermée",
+    43: "Tom basse aigu",
+    44: "Charleston au pied",
+    45: "Tom grave",
+    46: "Charleston ouverte",
+    47: "Tom médium grave",
+    48: "Tom médium aigu",
+    49: "Cymbale crash 1",
+    50: "Tom aigu",
+    51: "Cymbale ride 1",
+    52: "Cymbale chinoise",
+    53: "Cloche de ride",
+    54: "Tambourin",
+    55: "Cymbale splash",
+    56: "Cloche à vache (cowbell)",
+    57: "Cymbale crash 2",
+    58: "Vibraslap",
+    59: "Cymbale ride 2",
+    60: "Bongo aigu",
+    61: "Bongo grave",
+    62: "Conga aiguë étouffée",
+    63: "Conga aiguë ouverte",
+    64: "Conga grave",
+    65: "Timbale aiguë",
+    66: "Timbale grave",
+    67: "Agogo aigu",
+    68: "Agogo grave",
+    69: "Cabasa",
+    70: "Maracas",
+    71: "Sifflet court",
+    72: "Sifflet long",
+    73: "Guiro court",
+    74: "Guiro long",
+    75: "Claves",
+    76: "Bloc de bois aigu",
+    77: "Bloc de bois grave",
+    78: "Cuica étouffée",
+    79: "Cuica ouverte",
+    80: "Triangle étouffé",
+    81: "Triangle ouvert",
+}
+PERCU_PITCH_MIN = 35
+PERCU_PITCH_MAX = 81
+PERCU_CANAL_GM = 10   # 1-based (canal 10) ; index 9 (0-based) côté music21/pretty_midi
+PERCU_BANQUE_GM = 128  # banque GM des kits de percussion (FluidR3 : 31 kits)
+
+# Cache (présence d'une banque de percussion) par fichier soundfont.
+_percussion_sf_cache: Dict[str, tuple] = {}
+
+
+def _kit_batterie_soundfont(sf2_path: Optional[str]) -> tuple:
+    """Lit RÉELLEMENT le phdr du SF2 et renvoie (kit_present, n_kits) pour la banque
+    de percussion GM (128).
+
+    C'est le SEUL fait prouvable depuis le phdr : la PRÉSENCE d'au moins un preset en
+    banque 128. La disponibilité pitch-par-pitch (quelle pièce de kit sonne) n'y est
+    PAS lisible — elle dépend des key-ranges des échantillons, hors phdr. Soundfont
+    absente/illisible -> (False, 0) (jamais fabriqué). Résultat mis en cache.
+    """
+    if not sf2_path:
+        return (False, 0)
+    cle = str(sf2_path)
+    if cle in _percussion_sf_cache:
+        return _percussion_sf_cache[cle]
+    import struct
+    presets_128: set = set()
+    try:
+        with open(sf2_path, "rb") as fh:
+            entete = fh.read(12)  # 'RIFF' <size> 'sfbk'
+            if entete[:4] != b"RIFF" or entete[8:12] != b"sfbk":
+                raise ValueError("entête RIFF/sfbk inattendue")
+            while True:
+                hdr = fh.read(8)
+                if len(hdr) < 8:
+                    break
+                cid, taille = struct.unpack("<4sI", hdr)
+                if cid == b"LIST":
+                    ltype = fh.read(4)
+                    corps = fh.read(taille - 4)
+                    if ltype == b"pdta":
+                        j = corps.find(b"phdr")
+                        if j >= 0:
+                            psize = struct.unpack_from("<I", corps, j + 4)[0]
+                            phdr = corps[j + 8: j + 8 + psize]
+                            for off in range(0, len(phdr) - 38 + 1, 38):
+                                preset, bank = struct.unpack_from("<HH", phdr, off + 20)
+                                if bank == PERCU_BANQUE_GM:
+                                    presets_128.add(int(preset))
+                        break
+                else:
+                    fh.seek(taille, 1)
+    except Exception:  # noqa: BLE001 — soundfont illisible : aucun kit garanti
+        return (False, 0)
+    res = (len(presets_128) > 0, len(presets_128))
+    _percussion_sf_cache[cle] = res
+    return res
+
+
+def _catalogue_percussions() -> Dict:
+    """Catalogue RÉEL des pièces de batterie proposables (Brique 5).
+
+    `source` DÉCLARE honnêtement d'où vient la disponibilité : on lit du SF2 la
+    présence d'une banque de percussion (128) — `kit_sf2_detecte` — mais la liste
+    pièce-par-pièce reste la table GM standard (non lisible depuis le phdr). Chaque
+    pièce est `disponible` SSI un kit est réellement présent dans la soundfont active.
+    """
+    sf2 = technicien.find_soundfont()
+    kit_present, n_kits = _kit_batterie_soundfont(sf2)
+    if sf2 and kit_present:
+        source = ("table GM standard (kit batterie banque 128 détecté dans le SF2 ; "
+                  "disponibilité pièce-par-pièce non lisible depuis le phdr)")
+    elif sf2:
+        source = "table GM standard (aucune banque de percussion 128 dans la soundfont active)"
+    else:
+        source = "table GM standard (aucune soundfont détectée)"
+    pieces = [
+        {"nom": nom, "pitch": pitch, "disponible": bool(sf2 and kit_present)}
+        for pitch, nom in sorted(PERCUSSIONS_GM.items())
+    ]
+    return {
+        "soundfont": sf2,
+        "source": source,
+        "canal_gm": PERCU_CANAL_GM,
+        "kit_sf2_detecte": bool(kit_present),
+        "n_kits_sf2": n_kits,
+        "n": len(pieces),
+        "pieces": pieces,
+    }
+
+
 templates = Jinja2Templates(directory=str(WEB_DIR / "templates"))
 app = FastAPI(title="Studio — Atelier Nocturne", docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=str(WEB_DIR / "static")), name="static")
@@ -434,6 +586,11 @@ class DemandeEditeur(BaseModel):
         "instrument": "violon"}, {"elements": ["G3"], "instrument": "flute"}]}).
         Une voix donnée en simple liste (Brique 3) -> instrument par défaut (piano).
         Pour la voix unique (`notes`), `instrument` au niveau racine choisit le timbre.
+      - Brique 5 : UNE voix de `voix` peut être la BATTERIE (canal 10) — objet
+        {batterie:true, elements:[{pitch_percu, duree}, ...]} où `pitch_percu` ∈ table
+        GM Percussion (35–81) ou "rest". Une seule voix batterie autorisée (422 sinon).
+        Elle peut accompagner 0 à 4 voix mélodiques ; envoyée seule, elle voyage aussi
+        par `voix` (jamais par `notes`, réservé aux hauteurs mélodiques).
 
     `notes` (1 voix) et `voix` (multi-voix) sont mutuellement exclusifs. Si les deux
     sont fournis -> 422 (jamais deviné). `notes` reste optionnel pour permettre une
@@ -632,7 +789,17 @@ def _valider_voix(voix: List[Any]) -> List[Dict]:
             detail=(f"Polyphonie : {VOIX_MIN} à {VOIX_MAX} voix attendues "
                     f"(reçu {n}). Une seule voix -> utilisez `notes`."),
         )
+    return _normaliser_voix_melodiques(voix)
 
+
+def _normaliser_voix_melodiques(voix: List[Any]) -> List[Dict]:
+    """Cœur de validation des voix MÉLODIQUES (sans contrôle de bornes 2–4).
+
+    Identique à l'ancien corps de `_valider_voix` (étapes éléments + instruments),
+    extrait pour être réutilisé par la Brique 5 où une voix batterie peut accompagner
+    0 à `VOIX_MAX` voix mélodiques (le contrôle de bornes reste, lui, dans
+    `_valider_voix` -> rétrocompat exacte du chemin polyphonique pur).
+    """
     # 1) Éléments de chaque voix (raise per-voix). On mémorise la clé d'instrument.
     elements_par_voix: List[List[Dict[str, str]]] = []
     cles: List[Optional[str]] = []
@@ -681,7 +848,8 @@ def _valider_voix(voix: List[Any]) -> List[Dict]:
                     "instruments_refuses": refuses},
         )
 
-    return [{"elements": elements_par_voix[i], **instruments[i]} for i in range(n)]
+    return [{"elements": elements_par_voix[i], **instruments[i]}
+            for i in range(len(voix))]
 
 
 def _construire_midi_polyphonique(voix: List[Any], dest: Path,
@@ -720,6 +888,142 @@ def _construire_midi_polyphonique(voix: List[Any], dest: Path,
     dest.parent.mkdir(parents=True, exist_ok=True)
     partition.write("midi", fp=str(dest))
     return {"n_voix": len(voix), "elements_par_voix": elements_par_voix}
+
+
+def _est_voix_batterie(entree: Any) -> bool:
+    """Vrai si l'entrée de voix demande le mode BATTERIE (canal 10). Une voix batterie
+    est un objet portant `batterie: true` ; toute autre voix reste mélodique."""
+    return isinstance(entree, dict) and bool(entree.get("batterie"))
+
+
+def _valider_batterie(entree: Any) -> List[Dict[str, Any]]:
+    """Valide une voix BATTERIE (canal 10) et renvoie ses frappes normalisées.
+
+    `entree` = objet {batterie:true, elements:[{pitch_percu, duree}, ...]}. Chaque
+    frappe porte un `pitch_percu` ∈ table GM Percussion (35–81) OU "rest" (silence),
+    et une `duree` ∈ DUREES. Refus (422) — AUCUNE compo lancée — pour :
+      - kit batterie absent de la soundfont active (même logique que l'instrument
+        mélodique indisponible : jamais de rendu muet silencieux) ;
+      - voix vide, ou pièce hors table / durée inconnue (liste exacte `percussions_refusees`).
+    Retourne [{pitch_percu:int|"rest", duree:str}, ...].
+    """
+    elements = entree.get("elements", []) if isinstance(entree, dict) else []
+    if not isinstance(elements, list) or not elements:
+        raise HTTPException(status_code=422, detail="Voix batterie vide — posez au moins une frappe.")
+
+    # Garde-fou disponibilité RÉELLE : un kit doit exister dans la soundfont active.
+    sf2 = technicien.find_soundfont()
+    kit_present, _ = _kit_batterie_soundfont(sf2)
+    if not kit_present:
+        raise HTTPException(
+            status_code=422,
+            detail={"message": ("Batterie indisponible : aucune banque de percussion (128) "
+                                "dans la soundfont active."), "soundfont": sf2},
+        )
+
+    refuses: List[Any] = []
+    normalises: List[Dict[str, Any]] = []
+    for it in elements:
+        if not isinstance(it, dict):
+            refuses.append(it)
+            continue
+        # `pitch_percu` est la clé canonique ; on tolère `note` (rest) par symétrie.
+        brut = it.get("pitch_percu", it.get("note"))
+        duree = str(it.get("duree", "")).strip()
+        if brut == "rest":
+            if duree in DUREES:
+                normalises.append({"pitch_percu": "rest", "duree": duree})
+            else:
+                refuses.append(it)
+            continue
+        try:
+            pitch = int(brut)
+        except (TypeError, ValueError):
+            refuses.append(it)
+            continue
+        if pitch not in PERCUSSIONS_GM or duree not in DUREES:
+            refuses.append(it)
+            continue
+        normalises.append({"pitch_percu": pitch, "duree": duree})
+
+    if refuses:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": (f"Pièces de batterie refusées — pitch attendu ∈ table GM "
+                            f"Percussion {PERCU_PITCH_MIN}–{PERCU_PITCH_MAX} ou \"rest\" ; "
+                            f"durée attendue ∈ {sorted(DUREES)}."),
+                "percussions_refusees": refuses,
+            },
+        )
+    return normalises
+
+
+def _nouvelle_partie_batterie():
+    """Crée une `stream.Part` percussion routée sur le CANAL 10 (index 9 / banque
+    batterie GM), suivie du tempo et de la mesure 4/4. music21 écrit alors les notes
+    de cette Part sur le canal de percussion -> `pretty_midi` les relit avec
+    `is_drum=True`, et la chaîne existante (dispatcher -> pupitre « percussions » ->
+    fluidsynth) rend le kit GM. Chaque Note(midi=pitch) déclenche la pièce de kit du
+    `pitch` (35–81), JAMAIS une hauteur musicale."""
+    from music21 import stream, tempo as m21tempo, meter, instrument as m21instr
+
+    partie = stream.Part()
+    perc = m21instr.Percussion()
+    perc.midiChannel = 9  # canal 10 (1-based) = index 9 (0-based) -> banque batterie
+    partie.append(perc)
+    partie.append(m21tempo.MetronomeMark(number=EDITEUR_TEMPO))
+    partie.append(meter.TimeSignature("4/4"))
+    return partie
+
+
+def _construire_midi_avec_batterie(voix_melo: List[List[Dict[str, str]]],
+                                   programmes: List[int],
+                                   frappes: List[Dict[str, Any]],
+                                   dest: Path) -> Dict:
+    """Construit un Score mêlant 0..N voix MÉLODIQUES (Parts à timbre GM, canal auto)
+    et UNE voix BATTERIE (Part canal 10). Exporté en UN MIDI multipiste vers `dest`.
+
+    Les voix mélodiques sont écrites EXACTEMENT comme `_construire_midi_polyphonique`
+    (hauteurs inchangées, quarterLength tiré de DUREES). La voix batterie porte des
+    `Note(midi=pitch_percu)` sur le canal de percussion ; un "rest" -> silence. Aucun
+    son fabriqué : chaque pièce vient de la table GM Percussion validée en amont.
+    Retourne {n_voix_melodiques, elements_par_voix, n_batterie}.
+    """
+    from music21 import stream, note as m21note
+
+    partition = stream.Score()
+    elements_par_voix: List[int] = []
+    for elements, programme in zip(voix_melo, programmes):
+        partie = _nouvelle_partie(programme)
+        for el in elements:
+            ql = DUREES[el["duree"]]
+            nom_note = el["note"]
+            if nom_note == "rest":
+                evenement = m21note.Rest()
+            else:
+                evenement = m21note.Note(nom_note.replace("b", "-"))
+            evenement.quarterLength = ql
+            partie.append(evenement)
+        partition.insert(0, partie)
+        elements_par_voix.append(len(elements))
+
+    # Voix batterie (canal 10) : une frappe = une pièce de kit au pitch GM exact.
+    partie_batt = _nouvelle_partie_batterie()
+    for el in frappes:
+        ql = DUREES[el["duree"]]
+        if el["pitch_percu"] == "rest":
+            evenement = m21note.Rest()
+        else:
+            evenement = m21note.Note(midi=int(el["pitch_percu"]))
+        evenement.quarterLength = ql
+        partie_batt.append(evenement)
+    partition.insert(0, partie_batt)
+
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    partition.write("midi", fp=str(dest))
+    return {"n_voix_melodiques": len(voix_melo), "elements_par_voix": elements_par_voix,
+            "n_batterie": len(frappes)}
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -793,6 +1097,18 @@ def api_editeur_instruments(_: str = Depends(exiger_auth)) -> Dict:
     return _catalogue_instruments()
 
 
+@app.get("/api/editeur/percussions")
+def api_editeur_percussions(_: str = Depends(exiger_auth)) -> Dict:
+    """Pièces de batterie RÉELLEMENT proposables sur le canal 10 (Brique 5).
+
+    Renvoie {soundfont, source, canal_gm, kit_sf2_detecte, n_kits_sf2, pieces:[{nom,
+    pitch, disponible}]}. `source` DÉCLARE l'origine de la disponibilité : présence
+    d'une banque de percussion (128) LUE du SF2, mais liste pièce-par-pièce = table
+    GM standard (le phdr ne prouve pas la disponibilité au pitch près). Jamais de
+    « vert supposé » : `disponible` est faux si aucun kit n'existe dans la soundfont."""
+    return _catalogue_percussions()
+
+
 @app.post("/api/editeur/composer")
 def api_editeur_composer(demande: DemandeEditeur, _: str = Depends(exiger_auth)) -> Dict:
     """Rend une mélodie de l'éditeur via la chaîne EXISTANTE (1 voix OU polyphonie).
@@ -825,23 +1141,63 @@ def api_editeur_composer(demande: DemandeEditeur, _: str = Depends(exiger_auth))
     elements: List[Dict[str, str]] = []
     voix_normalisees: List[Dict] = []  # [{elements, cle, gm_program, nom_fr}, ...]
     mono_instr: Optional[Dict] = None
+    frappes_batterie: List[Dict[str, Any]] = []  # Brique 5 : voix batterie (canal 10)
+    a_batterie = False
     format_ancien = False
 
     if multivoix:
-        # Brique 3/4 : validation STRICTE des 2–4 voix + instruments AVANT écriture.
-        voix_normalisees = _valider_voix(demande.voix)
-        # Label honnête : "brique4" si un timbre a été explicitement choisi, sinon
-        # "brique3" (polyphonie simple, même timbre piano — comportement inchangé).
-        a_instruments = any(isinstance(v, dict) and v.get("instrument")
-                            for v in demande.voix)
-        format_label = "brique4" if a_instruments else "brique3"
-        voix_elements = [v["elements"] for v in voix_normalisees]
-        programmes = [v["gm_program"] for v in voix_normalisees]
-        try:
-            infos = _construire_midi_polyphonique(voix_elements, midi_path, programmes)
-        except Exception as exc:  # noqa: BLE001 — échec de construction déclaré tel quel
-            raise HTTPException(status_code=500, detail=f"Construction MIDI impossible : {exc}") from exc
-        n_ecrites = sum(infos["elements_par_voix"])
+        if not isinstance(demande.voix, list):
+            raise HTTPException(
+                status_code=422,
+                detail=f"Polyphonie : `voix` doit être une liste de {VOIX_MIN} à {VOIX_MAX} voix.",
+            )
+        # ── Brique 5 — repérage de la voix BATTERIE (canal 10, unique en GM). ──
+        idx_batterie = [i for i, v in enumerate(demande.voix) if _est_voix_batterie(v)]
+        if len(idx_batterie) > 1:
+            # GARDE-FOU : le canal 10 est unique -> une seule voix batterie autorisée.
+            raise HTTPException(
+                status_code=422,
+                detail=("Une seule voix batterie autorisée — le canal 10 est unique en "
+                        f"General MIDI (reçu {len(idx_batterie)} voix batterie)."),
+            )
+        a_batterie = len(idx_batterie) == 1
+
+        if not a_batterie:
+            # Brique 3/4 INCHANGÉE : validation STRICTE des 2–4 voix + instruments.
+            voix_normalisees = _valider_voix(demande.voix)
+            a_instruments = any(isinstance(v, dict) and v.get("instrument")
+                                for v in demande.voix)
+            format_label = "brique4" if a_instruments else "brique3"
+            voix_elements = [v["elements"] for v in voix_normalisees]
+            programmes = [v["gm_program"] for v in voix_normalisees]
+            try:
+                infos = _construire_midi_polyphonique(voix_elements, midi_path, programmes)
+            except Exception as exc:  # noqa: BLE001 — échec de construction déclaré tel quel
+                raise HTTPException(status_code=500, detail=f"Construction MIDI impossible : {exc}") from exc
+            n_ecrites = sum(infos["elements_par_voix"])
+        else:
+            # ── Brique 5 : 0 à VOIX_MAX voix MÉLODIQUES + 1 voix BATTERIE. ──
+            entree_batterie = demande.voix[idx_batterie[0]]
+            voix_melodiques = [v for i, v in enumerate(demande.voix) if i != idx_batterie[0]]
+            if len(voix_melodiques) > VOIX_MAX:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(f"Trop de voix mélodiques ({len(voix_melodiques)}) en plus de la "
+                            f"batterie — maximum {VOIX_MAX}."),
+                )
+            # Validation STRICTE (batterie + mélodiques) AVANT toute écriture.
+            frappes_batterie = _valider_batterie(entree_batterie)  # 422 si pièce/kit invalide
+            voix_normalisees = (_normaliser_voix_melodiques(voix_melodiques)
+                                if voix_melodiques else [])
+            format_label = "brique5"
+            voix_elements = [v["elements"] for v in voix_normalisees]
+            programmes = [v["gm_program"] for v in voix_normalisees]
+            try:
+                infos = _construire_midi_avec_batterie(voix_elements, programmes,
+                                                        frappes_batterie, midi_path)
+            except Exception as exc:  # noqa: BLE001 — échec de construction déclaré tel quel
+                raise HTTPException(status_code=500, detail=f"Construction MIDI impossible : {exc}") from exc
+            n_ecrites = sum(infos["elements_par_voix"]) + infos["n_batterie"]
     else:
         # Instrument de la voix unique (Brique 4) : None -> piano (rétrocompat exacte).
         mono_instr = _resoudre_instrument(demande.instrument)  # 422 si inconnu/indispo
@@ -877,7 +1233,10 @@ def api_editeur_composer(demande: DemandeEditeur, _: str = Depends(exiger_auth))
     # La version BRUTE rejoue EXACTEMENT les notes cliquées (master_nom = <nom>) ;
     # c'est elle que sert /api/audio/{nom}. L'interprétée (vélocités vivantes, 0
     # hauteur changée) reste disponible sous <nom>_interprete.
-    if multivoix:
+    if a_batterie:
+        intention_web = (f"clavier + batterie ({len(voix_normalisees)} voix mélodique(s) + "
+                         f"batterie, {n_ecrites} éléments) — éditeur")
+    elif multivoix:
         intention_web = (f"polyphonie clavier ({len(voix_normalisees)} voix, "
                          f"{n_ecrites} éléments) — éditeur")
     else:
@@ -897,7 +1256,7 @@ def api_editeur_composer(demande: DemandeEditeur, _: str = Depends(exiger_auth))
     rapport_web = {
         "nom": nom,
         "n_notes": n_ecrites,
-        # `elements` (1 voix) OU concaténation des voix (multi) : donnée RÉELLE construite.
+        # `elements` (1 voix) OU concaténation des voix mélodiques (multi) : RÉELS construits.
         "elements": ([el for v in voix_normalisees for el in v["elements"]]
                      if multivoix else elements),
         "format": format_label,
@@ -915,14 +1274,30 @@ def api_editeur_composer(demande: DemandeEditeur, _: str = Depends(exiger_auth))
     }
     if multivoix:
         # Faits réels de la polyphonie : nb de voix, éléments + instrument RÉELLEMENT
-        # appliqué par voix (clé + programme GM + nom français).
-        rapport_web["n_voix"] = len(voix_normalisees)
+        # appliqué par voix (clé + programme GM + nom français). La voix batterie
+        # compte comme une voix supplémentaire (canal 10).
+        rapport_web["n_voix"] = len(voix_normalisees) + (1 if a_batterie else 0)
         rapport_web["elements_par_voix"] = [len(v["elements"]) for v in voix_normalisees]
         rapport_web["instruments_par_voix"] = [
             {"cle": v["cle"], "gm_program": v["gm_program"], "nom_fr": v["nom_fr"]}
             for v in voix_normalisees
         ]
         rapport_web["voix"] = voix_normalisees
+        if a_batterie:
+            # Faits réels de la batterie : canal GM + frappes RÉELLEMENT écrites
+            # (pièce + nom français lus de la table GM, jamais fabriqués).
+            rapport_web["batterie"] = {
+                "canal_gm": PERCU_CANAL_GM,
+                "n_frappes": len(frappes_batterie),
+                "pieces": [
+                    {"pitch_percu": f["pitch_percu"],
+                     "nom": (PERCUSSIONS_GM.get(f["pitch_percu"]) if f["pitch_percu"] != "rest"
+                             else "silence"),
+                     "duree": f["duree"]}
+                    for f in frappes_batterie
+                ],
+            }
+            rapport_web["elements_par_voix"].append(len(frappes_batterie))
     else:
         # Instrument RÉELLEMENT appliqué à la voix unique (piano par défaut).
         rapport_web["instrument"] = mono_instr

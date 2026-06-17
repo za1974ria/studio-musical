@@ -329,6 +329,61 @@
 }
 .voix-portee--actif .voix-portee__etiquette { color: var(--or-clair); }
 
+/* ── Batterie (canal 10 — Brique 5) ──────────────────────────────────────── */
+.voix-batterie {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.7rem;
+}
+.voix-batterie__aide {
+  font-family: var(--sans);
+  font-size: 0.76rem;
+  color: var(--ivoire-doux);
+}
+
+.percussions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.percu {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  font-family: var(--sans);
+  font-size: 0.8rem;
+  letter-spacing: 0.02em;
+  color: var(--ivoire-doux);
+  background: var(--carte);
+  border: 1px solid var(--bord-or);
+  border-radius: 7px;
+  padding: 0.5rem 0.75rem;
+  cursor: pointer;
+  text-align: left;
+  transition: all var(--transition);
+}
+.percu:hover {
+  color: var(--ivoire);
+  border-color: var(--bord-or-vif);
+  background: var(--carte-haute);
+}
+.percu:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.percu__nom { font-size: 0.8rem; }
+.percu__pitch { font-size: 0.68rem; opacity: 0.6; }
+.percussions-source {
+  margin-top: 0.7rem;
+  font-family: var(--sans);
+  font-size: 0.74rem;
+  letter-spacing: 0.03em;
+  color: var(--or-clair);
+}
+
 @media (max-width: 560px) {
   .touche--blanche { width: 30px; height: 120px; }
   .touche--noire { width: 20px; height: 74px; right: -11px; }
