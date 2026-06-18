@@ -192,6 +192,68 @@ def _programmes_soundfont(sf2_path: Optional[str]) -> set:
     return programmes
 
 
+# Cache des presets TOUTES BANQUES (inspection complète) par fichier soundfont.
+_presets_sf_cache: Dict[str, list] = {}
+
+
+def _presets_soundfont(sf2_path: Optional[str]) -> list:
+    """Liste TOUS les presets RÉELS d'une soundfont, TOUTES BANQUES confondues.
+
+    Même technique que `_programmes_soundfont` (LIST `pdta` -> `phdr`, 38 octets par
+    enregistrement, jamais le `sdta` des échantillons), mais SANS filtrer la banque :
+    chaque enregistrement non terminal (≠ « EOP ») donne {nom, banque, preset}. Sert
+    à l'INSPECTION (API lecture seule) — n'affecte ni le rendu, ni la vérité GM
+    (banque 0) de `_programmes_soundfont`, qui reste intacte. Soundfont absente /
+    illisible / phdr non parsable -> liste vide (jamais fabriqué, jamais de crash).
+    Résultat trié par (banque, preset) et mis en cache.
+    """
+    if not sf2_path:
+        return []
+    cle = str(sf2_path)
+    if cle in _presets_sf_cache:
+        return _presets_sf_cache[cle]
+    import struct
+    presets: list = []
+    try:
+        with open(sf2_path, "rb") as fh:
+            entete = fh.read(12)  # 'RIFF' <size> 'sfbk'
+            if entete[:4] != b"RIFF" or entete[8:12] != b"sfbk":
+                raise ValueError("entête RIFF/sfbk inattendue")
+            while True:
+                hdr = fh.read(8)
+                if len(hdr) < 8:
+                    break
+                cid, taille = struct.unpack("<4sI", hdr)
+                if cid == b"LIST":
+                    ltype = fh.read(4)
+                    corps = fh.read(taille - 4)
+                    if ltype == b"pdta":
+                        j = corps.find(b"phdr")
+                        if j >= 0:
+                            psize = struct.unpack_from("<I", corps, j + 4)[0]
+                            phdr = corps[j + 8: j + 8 + psize]
+                            # Chaque enregistrement phdr = 38 octets ; nom(20) puis
+                            # preset(uint16) + bank(uint16). On lit TOUTES les banques ;
+                            # le dernier enregistrement sentinelle « EOP » est ignoré.
+                            for off in range(0, len(phdr) - 38 + 1, 38):
+                                nom = (phdr[off: off + 20]
+                                       .split(b"\x00", 1)[0]
+                                       .decode("latin-1", "replace").strip())
+                                preset, bank = struct.unpack_from("<HH", phdr, off + 20)
+                                if nom == "EOP":
+                                    continue
+                                presets.append({"nom": nom, "banque": int(bank),
+                                                "preset": int(preset)})
+                        break  # pdta trouvé : inutile de continuer
+                else:
+                    fh.seek(taille, 1)  # saute le chunk (notamment sdta = échantillons)
+    except Exception:  # noqa: BLE001 — soundfont illisible : aucun preset garanti
+        return []
+    presets.sort(key=lambda p: (p["banque"], p["preset"]))
+    _presets_sf_cache[cle] = presets
+    return presets
+
+
 def _catalogue_instruments() -> Dict:
     """Catalogue RÉEL : chaque instrument marqué `disponible` selon les presets
     effectivement présents dans la soundfont active. On n'efface jamais une entrée
@@ -1117,20 +1179,46 @@ def api_soundfonts(_: str = Depends(exiger_auth)) -> Dict:
     de chaque SF2 (`n_presets = len(_programmes_soundfont(chemin))`). N'invente aucune
     entrée : seule une soundfont dont le fichier existe figure ici. Cet endpoint NE
     CHANGE RIEN au rendu (la génération reste strictement identique) ; il ne fait que
-    refléter le disque. `actif_defaut` = "gm" (le GM résolu par find_soundfont)."""
+    refléter le disque. `actif_defaut` = "gm" (le GM résolu par find_soundfont).
+
+    Champs par soundfont : `n_presets` (banque 0, compat GM, INCHANGÉ) + (inspection
+    toutes banques) `n_presets_total` et `banques` = liste triée des banques distinctes.
+    Tout est LU du SF2 (jamais inventé)."""
     registre = technicien.registre_soundfonts()
     soundfonts = []
     for entree in registre.values():
         chemin = entree.get("chemin")
         # Presets RÉELS lus du SF2 (jamais inventés) ; 0 si illisible/absent.
         n_presets = len(_programmes_soundfont(chemin)) if chemin else 0
+        presets_tous = _presets_soundfont(chemin) if chemin else []
+        banques = sorted({p["banque"] for p in presets_tous})
         soundfonts.append({
             "nom": entree["nom"],
             "present": entree["present"],
             "origine": entree["origine"],
-            "n_presets": n_presets,
+            "n_presets": n_presets,             # banque 0 (compat, inchangé)
+            "n_presets_total": len(presets_tous),  # toutes banques (inspection)
+            "banques": banques,
         })
     return {"actif_defaut": "gm", "soundfonts": soundfonts}
+
+
+@app.get("/api/soundfonts/{nom}/presets")
+def api_soundfont_presets(nom: str, _: str = Depends(exiger_auth)) -> Dict:
+    """Liste COMPLÈTE et RÉELLE des presets d'une soundfont nommée (lecture seule).
+
+    Résout `nom` via `technicien.resoudre_soundfont(nom)` puis lit TOUTES les banques
+    du SF2 (`_presets_soundfont`). Retourne {nom, chemin, presets:[{banque, preset,
+    nom}]}. Nom INCONNU du registre -> 404 explicite (jamais inventé). N'affecte ni
+    le rendu, ni le routage fluidsynth."""
+    registre = technicien.registre_soundfonts()
+    if nom not in registre:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Soundfont inconnue : « {nom} ». Connues : {sorted(registre)}.",
+        )
+    chemin = technicien.resoudre_soundfont(nom)
+    return {"nom": nom, "chemin": chemin, "presets": _presets_soundfont(chemin)}
 
 
 @app.post("/api/editeur/composer")
