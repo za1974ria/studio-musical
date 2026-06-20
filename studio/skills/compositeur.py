@@ -297,6 +297,17 @@ BOIS = Ensemble("quatuor de bois", (
     Pupitre("Basson", GM_BASSON, ROLE_BASSE, (34, 55)),
 ))
 
+# ── TAKHT — ensemble oriental : ney, kanun, oud ───────────────────────────────
+# Les NOMS de pupitres ("ney"/"kanun"/"oud", minuscules) declenchent le mapping
+# dispatcher.INSTRUMENTS_MAGHREBINS : le timbre final vient des presets ArabTurk
+# (bank 20) via split(), qui SURCHARGE le program. Le programme_gm ci-dessous est
+# donc un placeholder GM valide (0-127), sans effet sur le timbre rendu.
+TAKHT = Ensemble("takht oriental", (
+    Pupitre("ney", GM_FLUTE, ROLE_MELODIE, (74, 96)),
+    Pupitre("kanun", 46, ROLE_INTERIEURE, (55, 79)),
+    Pupitre("oud", 24, ROLE_BASSE, (40, 60)),
+))
+
 # Registre des ensembles prêts à l'emploi (clé canonique -> Ensemble).
 ENSEMBLES: Dict[str, Ensemble] = {
     "quatuor": QUATUOR_CORDES,
@@ -305,6 +316,7 @@ ENSEMBLES: Dict[str, Ensemble] = {
     "piano": PIANO,
     "cordes_et_flute": CORDES_ET_FLUTE,
     "bois": BOIS,
+    "takht": TAKHT,
 }
 
 
