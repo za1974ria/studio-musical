@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass
-from typing import List
+from typing import List, Optional
 
 import pretty_midi
 
@@ -49,6 +49,25 @@ def program_to_pupitre(program: int, is_drum: bool) -> str:
     return "divers"
 
 
+# Registre des timbres maghrebins nommables : {nom_minuscule: (soundfont, banque, program)}.
+# CHAQUE entree est un preset REEL verifie live dans ArabTurk.sf2 (fluidsynth `inst 1`,
+# format banque-programme). AUCUN nom GM standard n'est utilise comme cle (pas de
+# violin/piano/flute...) : seuls des noms maghrebins explicites, pour ne jamais
+# detourner une voix GM. Une voix dont inst.name matche une cle devient ce timbre.
+INSTRUMENTS_MAGHREBINS = {
+    "oud": ("ArabTurk", 20, 25),       # 020-025 Oud (Bright)
+    "tanbur": ("ArabTurk", 20, 26),    # 020-026 Tanbur
+    "kanun": ("ArabTurk", 20, 44),     # 020-044 Kanun (Original)
+    "qanun": ("ArabTurk", 20, 44),     # alias orthographique du Kanun
+    "ney": ("ArabTurk", 20, 73),       # 020-073 Ney
+    "duduk": ("ArabTurk", 20, 74),     # 020-074 Duduk
+    "darbuka": ("ArabTurk", 20, 113),  # 020-113 Darbuka
+    "doumbek": ("ArabTurk", 20, 114),  # 020-114 Doumbek
+    "bendir": ("ArabTurk", 20, 115),   # 020-115 Bendir
+    "derbake": ("ArabTurk", 20, 118),  # 020-118 Derbake
+}
+
+
 @dataclass
 class Piste:
     """Une piste mono-instrument prete a etre rendue en stem."""
@@ -60,11 +79,13 @@ class Piste:
     instrument_name: str
     instrument: pretty_midi.Instrument  # copie isolee, une seule par stem
     note_count: int
+    soundfont: Optional[str] = None  # None = GM par defaut
+    banque: int = 0  # 0 = banque GM par defaut (MSB de banque, convention Option A)
 
     @property
     def stem_id(self) -> str:
         """Identifiant de fichier deterministe et unique pour le stem."""
-        return f"{self.index:02d}_{self.pupitre}_prog{self.program:03d}"
+        return f"{self.index:02d}_{self.pupitre}_b{self.banque:03d}_prog{self.program:03d}"
 
 
 def split(partition: Partition) -> List[Piste]:
@@ -80,16 +101,26 @@ def split(partition: Partition) -> List[Piste]:
         pupitre = program_to_pupitre(inst.program, inst.is_drum)
         # Copie isolee : un instrument seul dans son propre flux MIDI.
         inst_copy = copy.deepcopy(inst)
+        # Mapping par nom : une voix nommee "oud"/"ney"/... devient un timbre
+        # maghrebin reel (preset verifie d'ArabTurk). Sinon comportement GM
+        # STRICTEMENT inchange (soundfont=None, banque=0, program=inst.program).
+        cle = (inst.name or "").strip().lower()
+        sf_voice, bank_voice, prog_voice = None, 0, int(inst.program)
+        if cle in INSTRUMENTS_MAGHREBINS:
+            sf_voice, bank_voice, prog_voice = INSTRUMENTS_MAGHREBINS[cle]
+            inst_copy.program = prog_voice  # _write_mono_midi lit inst.program
         pistes.append(
             Piste(
                 index=idx,
                 pupitre=pupitre,
-                program=int(inst.program),
+                program=prog_voice,
                 is_drum=bool(inst.is_drum),
                 instrument_name=inst.name
                 or pretty_midi.program_to_instrument_name(inst.program),
                 instrument=inst_copy,
                 note_count=len(inst.notes),
+                soundfont=sf_voice,
+                banque=bank_voice,
             )
         )
         idx += 1

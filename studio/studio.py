@@ -62,9 +62,12 @@ def render(
     stems = []
     with tempfile.TemporaryDirectory(prefix="studio_stems_") as work_dir:
         for piste in pistes:
+            # SF2 resolu PAR piste (Optional[str]); fallback honnete sur le GM
+            # global si la resolution rend None (aucun chemin fabrique).
+            sf2_piste = technicien.resoudre_soundfont(piste.soundfont) or sf2_path
             stem = pupitre.render(
                 piste,
-                sf2_path=sf2_path,
+                sf2_path=sf2_piste,
                 fluidsynth_bin=fluidsynth_bin,
                 work_dir=work_dir,
                 sample_rate=sample_rate,

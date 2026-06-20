@@ -15,6 +15,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+import mido
 import numpy as np
 import pretty_midi
 import soundfile as sf
@@ -47,6 +48,39 @@ def _write_mono_midi(piste: Piste, out_mid: Path) -> None:
     inst.pitch_bends = list(piste.instrument.pitch_bends)
     pm.instruments.append(inst)
     pm.write(str(out_mid))
+    _inject_bank_select(piste, out_mid)
+
+
+def _inject_bank_select(piste: Piste, out_mid: Path) -> None:
+    """Post-traite le .mid (ecrit par pretty_midi) pour injecter le Bank Select.
+
+    Option A : control_change CC0 = piste.banque, insere en TETE de la track
+    instrumentale, AVANT le premier program_change, en delta 0 (n'altere pas le
+    timing). Le canal et la track sont LUS dans le MIDI reel, jamais supposes.
+    Pour banque 0 (GM), CC0=0 est neutre au rendu (prouve par non-regression).
+    """
+    banque = max(0, min(127, int(piste.banque)))
+    mid = mido.MidiFile(str(out_mid))
+    # Localiser la track instrumentale : la premiere qui porte un message a canal.
+    target = None
+    channel = None
+    _channelled = ("note_on", "note_off", "program_change", "control_change",
+                   "pitch_wheel", "polytouch", "aftertouch")
+    for track in mid.tracks:
+        for msg in track:
+            if msg.type in _channelled and hasattr(msg, "channel"):
+                target = track
+                channel = msg.channel
+                break
+        if target is not None:
+            break
+    if target is None:
+        # Aucune track a canal (piste sans evenements canalises) : rien a injecter.
+        return
+    cc = mido.Message("control_change", control=0, value=banque,
+                      channel=channel, time=0)
+    target.insert(0, cc)
+    mid.save(str(out_mid))
 
 
 def render(
