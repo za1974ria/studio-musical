@@ -106,15 +106,23 @@ def split(partition: Partition) -> List[Piste]:
         # STRICTEMENT inchange (soundfont=None, banque=0, program=inst.program).
         cle = (inst.name or "").strip().lower()
         sf_voice, bank_voice, prog_voice = None, 0, int(inst.program)
+        # Les presets percussifs maghrebins (darbuka 020-113, doumbek 020-114...)
+        # sont des timbres MELODIQUES de la banque 20, joues par hauteur de note,
+        # PAS des kits batterie GM du canal 10. Une voix mappee doit donc sortir du
+        # canal drum (is_drum=False) pour que le Bank Select CC0=20 agisse, comme
+        # l'oud. Sinon fluidsynth force le canal 9 sur la banque 128 et le preset
+        # 020-xxx reste introuvable -> stem silencieux.
+        drum_voice = False if cle in INSTRUMENTS_MAGHREBINS else bool(inst.is_drum)
         if cle in INSTRUMENTS_MAGHREBINS:
             sf_voice, bank_voice, prog_voice = INSTRUMENTS_MAGHREBINS[cle]
             inst_copy.program = prog_voice  # _write_mono_midi lit inst.program
+            inst_copy.is_drum = drum_voice  # quitte le canal drum -> CC0=20 agit
         pistes.append(
             Piste(
                 index=idx,
                 pupitre=pupitre,
                 program=prog_voice,
-                is_drum=bool(inst.is_drum),
+                is_drum=drum_voice,
                 instrument_name=inst.name
                 or pretty_midi.program_to_instrument_name(inst.program),
                 instrument=inst_copy,
