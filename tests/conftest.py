@@ -22,3 +22,37 @@ def k155_midi(tmp_path_factory) -> str:
     score.write("midi", fp=str(mid_path))
     assert mid_path.exists() and mid_path.stat().st_size > 0
     return str(mid_path)
+
+
+def pytest_configure(config):
+    """Isolation TEST du catalogue galerie : rediriger TOUT acces au
+    web/catalogue.json REEL vers un tmp de session.
+
+    web/app.py appelle bibliothecaire.indexer() au niveau module (a l'import),
+    donc des la collecte pytest -> AVANT toute fixture. On installe la redirection
+    ici (pytest_configure s'execute avant l'import des modules de test). On patche
+    les deux fonctions bas-niveau (_charger_catalogue / _ecrire_catalogue) par
+    lesquelles passent toutes les lectures/ecritures : resolues au call-time
+    (lookup global), donc actives pour indexer/enregistrer/lister/rechercher,
+    sans toucher au code de prod. Les acces a un chemin tmp explicite (tests
+    unitaires) ne sont PAS rediriges.
+    """
+    import tempfile
+    from studio.skills import bibliothecaire
+
+    tmp = Path(tempfile.mkdtemp(prefix="catalogue_iso_")) / "catalogue.json"
+    prod = Path(bibliothecaire.CATALOGUE_PATH)
+    vrai_ecrire = bibliothecaire._ecrire_catalogue
+    vrai_charger = bibliothecaire._charger_catalogue
+
+    def _ecrire_isole(catalogue_path, entrees):
+        cible = Path(catalogue_path)
+        return vrai_ecrire(tmp if cible == prod else cible, entrees)
+
+    def _charger_isole(catalogue_path):
+        cible = Path(catalogue_path)
+        return vrai_charger(tmp if cible == prod else cible)
+
+    bibliothecaire._ecrire_catalogue = _ecrire_isole
+    bibliothecaire._charger_catalogue = _charger_isole
+    bibliothecaire.CATALOGUE_PATH = tmp
