@@ -31,6 +31,34 @@ _AUTO = object()
 _RUBATO_DOUX_FIN = 0.08
 _RUBATO_DOUX_MILIEU = 0.05
 
+# Articulation PAR FAMILLE pour le defaut _AUTO : plages de programmes GM -> override.
+# cordes liees ; bois/anches/vents legerement detaches ; cuivres plus secs. L'effet
+# ne mord que sur les notes dont la classe geometrique correspond (lie<->legato,
+# detache<->staccato) ; l'articulation ne consomme AUCUN rng -> determinisme intact.
+_ART_FAMILLES = {
+    "cordes": (range(40, 48), {"art_legato": 0.35}),
+    "anches": (range(64, 72), {"art_staccato": 0.18}),
+    "vents": (range(72, 80), {"art_staccato": 0.18}),
+    "cuivres": (range(56, 64), {"art_staccato": 0.25}),
+}
+
+
+def _profils_articulation_familles() -> dict:
+    """Expanse _ART_FAMILLES en {programme_GM_int: {champ: valeur}} (deterministe).
+
+    Resolution exacte par programme : se branche tel quel sur ProfilExpressif.
+    profils_instruments (mecanisme deja teste). Construit une seule fois (cf. constante).
+    """
+    out: dict = {}
+    for _famille, (plage, override) in _ART_FAMILLES.items():
+        for prog in plage:
+            out[int(prog)] = dict(override)
+    return out
+
+
+# Map programme -> override d'articulation, construite une seule fois au chargement.
+_ART_PAR_PROGRAMME = _profils_articulation_familles()
+
 
 def _seed_depuis_partition(partition) -> int:
     """Derive un seed entier DETERMINISTE du CONTENU musical (les notes), pas du
@@ -88,15 +116,16 @@ def render(
     # 2. Parse + validation.
     partition = regisseur.parse(score_path)
 
-    # 2bis. Resolution du defaut _AUTO : profil rubato doux + seed derive du CONTENU
-    #        (deterministe, meme musique -> meme seed). None reste l'echappatoire
-    #        mecanique ; un ProfilExpressif explicite passe tel quel.
+    # 2bis. Resolution du defaut _AUTO : profil rubato doux + articulation par famille
+    #        + seed derive du CONTENU (deterministe, meme musique -> meme seed). None
+    #        reste l'echappatoire mecanique ; un ProfilExpressif explicite passe tel quel.
     if profil_expressif is _AUTO:
         seed = _seed_depuis_partition(partition)
         profil_expressif = ProfilExpressif(
             seed=seed,
             rubato_ralenti_fin_pct=_RUBATO_DOUX_FIN,
             rubato_pousse_milieu_pct=_RUBATO_DOUX_MILIEU,
+            profils_instruments=_ART_PAR_PROGRAMME,
         )
 
     # 2ter. Humanisation (seedee, deterministe), AVANT le dispatch.
