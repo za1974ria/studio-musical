@@ -20,7 +20,9 @@ def test_fluidsynth_detected_and_executable():
 def test_soundfont_detected():
     sf2 = technicien.find_soundfont()
     assert sf2 is not None, "aucune soundfont GM (FluidR3 ou TimGM6mb)"
-    assert sf2.endswith(".sf2")
+    # Depuis la bascule, le GM par defaut peut etre un .sf3 (MuseScore_General)
+    # teste en premier dans find_soundfont() ; .sf2 reste accepte en fallback.
+    assert sf2.endswith((".sf2", ".sf3"))
 
 
 def test_python_libs_all_present():

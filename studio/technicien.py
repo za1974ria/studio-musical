@@ -86,10 +86,15 @@ def fluidsynth_version(binary: str) -> Optional[str]:
 def find_soundfont() -> Optional[str]:
     """Retourne le chemin d'une soundfont GM existante, ou None.
 
-    Priorite : config.json -> FluidR3_GM.sf2 -> TimGM6mb.sf2.
+    Priorite : MuseScore_General.sf3 (soundfonts/) -> config.json -> FluidR3_GM.sf2 -> TimGM6mb.sf2.
     """
     cfg = load_config()
     candidates = []
+    # Bascule GM par defaut vers MuseScore_General.sf3 si reellement present
+    # sur disque (teste EN PREMIER). Sinon fallback strictement inchange.
+    _musescore = SOUNDFONTS_DIR / "MuseScore_General.sf3"
+    if _musescore.is_file():
+        candidates.append(str(_musescore))
     if cfg.get("sf2_path"):
         candidates.append(cfg["sf2_path"])
     candidates.extend(SF2_CANDIDATES)
