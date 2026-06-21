@@ -94,9 +94,13 @@ def _sha_midi_from_partition(midi: pretty_midi.PrettyMIDI, tmp_path: Path, name:
 
 
 def test_retrocompat_mecanique(k155_midi, tmp_path):
-    """render() sans profil = rendu mecanique : master_sha256 stable et reproductible."""
-    r1 = studio.render(k155_midi, basename="k155_meca_a", out_dir=tmp_path)
-    r2 = studio.render(k155_midi, basename="k155_meca_b", out_dir=tmp_path)
+    """render(profil_expressif=None) = rendu mecanique : master_sha256 stable et reproductible.
+
+    Depuis le defaut _AUTO (humanisation doux), le mecanique litteral n'est plus le
+    defaut : on le force via profil_expressif=None (echappatoire retrocompat conservee).
+    """
+    r1 = studio.render(k155_midi, basename="k155_meca_a", out_dir=tmp_path, profil_expressif=None)
+    r2 = studio.render(k155_midi, basename="k155_meca_b", out_dir=tmp_path, profil_expressif=None)
     assert r1["master_sha256"] == r2["master_sha256"], "rendu mecanique non deterministe"
 
 

@@ -9,6 +9,7 @@ etat des dependances, label). Aucun statut simule : un echec leve une exception.
 
 from __future__ import annotations
 
+import hashlib
 import tempfile
 from pathlib import Path
 from typing import Optional
@@ -20,18 +21,57 @@ from .expressivite import ProfilExpressif
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUTPUT = REPO_ROOT / "output"
 
+# Sentinel a 3 etats pour profil_expressif :
+#   _AUTO            -> defaut : humanisation rubato DOUX, seed derive du CONTENU ;
+#   None             -> rendu mecanique litteral (echappatoire retrocompat) ;
+#   ProfilExpressif  -> profil explicite fourni par l'appelant.
+_AUTO = object()
+
+# Profil par defaut applique en mode _AUTO (le seed est injecte par render()).
+_RUBATO_DOUX_FIN = 0.08
+_RUBATO_DOUX_MILIEU = 0.05
+
+
+def _seed_depuis_partition(partition) -> int:
+    """Derive un seed entier DETERMINISTE du CONTENU musical (les notes), pas du
+    fichier : meme musique -> meme seed, independamment du nom de fichier.
+
+    Serialisation canonique, sans aucun timestamp ni ordre dependant d'un dict
+    non-trie : instruments tries sur (program, is_drum), puis pour chacun ses notes
+    triees sur (start, pitch, end, velocity). sha256 -> int 32 bits (8 hex de tete).
+    """
+    h = hashlib.sha256()
+    instruments = sorted(
+        partition.midi.instruments,
+        key=lambda inst: (int(inst.program), int(bool(inst.is_drum))),
+    )
+    for inst in instruments:
+        h.update(f"I:{int(inst.program)}:{int(bool(inst.is_drum))}\n".encode("utf-8"))
+        notes = sorted(
+            inst.notes,
+            key=lambda n: (float(n.start), int(n.pitch), float(n.end), int(n.velocity)),
+        )
+        for n in notes:
+            h.update(
+                f"{n.start:.6f},{int(n.pitch)},{n.end:.6f},{int(n.velocity)}\n".encode("utf-8")
+            )
+    return int(h.hexdigest()[:8], 16)
+
 
 def render(
     score_path: str | Path,
     basename: Optional[str] = None,
     out_dir: str | Path = DEFAULT_OUTPUT,
-    profil_expressif: Optional[ProfilExpressif] = None,
+    profil_expressif=_AUTO,
 ) -> dict:
     """Rend une partition instrumentale en master + stems deterministes.
 
-    Si `profil_expressif` est None -> rendu mecanique litteral IDENTIQUE a l'existant
-    (retrocompat totale). Si un ProfilExpressif est fourni -> les notes sont
-    humanisees (seedees, reproductibles) AVANT le dispatch/rendu, jamais sur l'audio.
+    `profil_expressif` a TROIS etats :
+      - _AUTO (defaut) -> humanisation rubato DOUX (fin 8%, milieu 5%) avec un seed
+        DERIVE DU CONTENU des notes : meme musique -> meme rendu, reproductible ;
+      - None -> rendu mecanique litteral IDENTIQUE a l'existant (echappatoire retrocompat) ;
+      - ProfilExpressif(...) -> profil explicite fourni par l'appelant.
+    L'humanisation agit sur les notes AVANT le dispatch/rendu, jamais sur l'audio.
 
     Retourne un dict honnete. Leve RuntimeError/ValueError en cas de blocage reel.
     """
@@ -48,8 +88,19 @@ def render(
     # 2. Parse + validation.
     partition = regisseur.parse(score_path)
 
-    # 2bis. Humanisation OPT-IN (seedee, deterministe), AVANT le dispatch.
-    #       profil None -> aucune modification -> rendu mecanique inchange.
+    # 2bis. Resolution du defaut _AUTO : profil rubato doux + seed derive du CONTENU
+    #        (deterministe, meme musique -> meme seed). None reste l'echappatoire
+    #        mecanique ; un ProfilExpressif explicite passe tel quel.
+    if profil_expressif is _AUTO:
+        seed = _seed_depuis_partition(partition)
+        profil_expressif = ProfilExpressif(
+            seed=seed,
+            rubato_ralenti_fin_pct=_RUBATO_DOUX_FIN,
+            rubato_pousse_milieu_pct=_RUBATO_DOUX_MILIEU,
+        )
+
+    # 2ter. Humanisation (seedee, deterministe), AVANT le dispatch.
+    #        profil None -> aucune modification -> rendu mecanique inchange.
     if profil_expressif is not None:
         expressivite.humaniser_partition(partition.midi, profil_expressif)
 

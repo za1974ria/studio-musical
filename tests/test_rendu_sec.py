@@ -57,7 +57,9 @@ def test_pas_de_reverb_queue(tmp_path):
     """duree WAV - duree MIDI < 0,6 s (vs ~2,6 s avant MIX-2)."""
     src = tmp_path / "solo.mid"
     midi_dur = _solo(src)
-    r = studio.render(src, basename="solo", out_dir=tmp_path)
+    # profil_expressif=None : ce test valide le trim MIX-2 (dry-tail), orthogonal a
+    # l'expressivite ; on compare a la duree MIDI MECANIQUE, pas humanisee.
+    r = studio.render(src, basename="solo", out_dir=tmp_path, profil_expressif=None)
     _, _, wav_dur = _mono(r["master_path"])
     queue = wav_dur - midi_dur
     assert queue < 0.6, f"queue trop longue: +{queue:.3f}s (reverb/flush non coupes ?)"
@@ -102,14 +104,14 @@ def test_solo_et_quatuor(tmp_path):
     # solo : queue bornee, signal present
     s = tmp_path / "solo.mid"
     md_s = _solo(s)
-    rs = studio.render(s, basename="solo", out_dir=tmp_path / "s")
+    rs = studio.render(s, basename="solo", out_dir=tmp_path / "s", profil_expressif=None)
     mono_s, _, wd_s = _mono(rs["master_path"])
     assert (wd_s - md_s) < 0.6 and _rms_db(mono_s) > -50.0
 
     # quatuor : queue bornee, signal present, ET largeur stereo MIX-1 conservee
     q = tmp_path / "quatuor.mid"
     md_q = _quatuor(q)
-    rq = studio.render(q, basename="quatuor", out_dir=tmp_path / "q")
+    rq = studio.render(q, basename="quatuor", out_dir=tmp_path / "q", profil_expressif=None)
     aq, sr = sf.read(rq["master_path"], dtype="float64", always_2d=True)
     wd_q = aq.shape[0] / sr
     assert (wd_q - md_q) < 0.6, f"queue quatuor: +{wd_q - md_q:.3f}s"
