@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import HONEST_LABEL
-from . import chef, dispatcher, expressivite, ingenieur, pupitre, regisseur, technicien
+from . import chef, dispatcher, espace, expressivite, ingenieur, pupitre, regisseur, technicien
 from .expressivite import ProfilExpressif
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -133,6 +133,11 @@ def render(
     if profil_expressif is not None:
         expressivite.humaniser_partition(partition.midi, profil_expressif)
 
+    # GARDE-FOU MIX-4 : l'espace de salle (reverb) suit EXACTEMENT le meme gate que
+    # l'humanisation. profil None (mecanique) -> rendu SEC au bit pres (aucune reverb,
+    # queue dry-tail intacte). _AUTO / profil explicite -> salle de concert appliquee.
+    rendu_avec_espace = profil_expressif is not None
+
     # 3. Dispatch en pistes mono-instrument.
     pistes = dispatcher.split(partition)
 
@@ -156,6 +161,14 @@ def render(
 
         # 5. Mixage stereo (gain/pan, alignement duree max).
         bus, bus_sr = chef.mix(stems)
+
+        # 5bis. MIX-4 : espace acoustique de salle de concert sur le BUS MASTER, AVANT
+        #        normalize (le limiteur anti-clip d'ingenieur cape ensuite a -1 dBFS).
+        #        Gate hors du chemin mecanique None -> ce dernier reste SEC au bit pres.
+        #        Les stems restent secs (la reverb ne touche que le bus master). Reverb
+        #        pure numpy deterministe -> meme contenu = meme master.
+        if rendu_avec_espace:
+            bus = espace.appliquer_reverb(bus, bus_sr, **espace.SALLE_CONCERT)
 
         # 6. Normalisation + export master/stems/metadata (avant fermeture du tmp).
         source_info = {
