@@ -1,3 +1,4 @@
 # Soundfonts binaires (assets, pas du code) — trop lourds pour git
 *.sf2
 soundfonts/*.sf2
+*.sf3
