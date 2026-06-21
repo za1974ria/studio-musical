@@ -125,7 +125,7 @@ def registre_soundfonts() -> dict:
 
     # 2) Soundfonts custom reellement deposees dans soundfonts/ (nom = stem du .sf2).
     if SOUNDFONTS_DIR.is_dir():
-        for sf2 in sorted(SOUNDFONTS_DIR.glob("*.sf2")):
+        for sf2 in sorted(list(SOUNDFONTS_DIR.glob("*.sf2")) + list(SOUNDFONTS_DIR.glob("*.sf3"))):
             if not sf2.is_file():
                 continue
             nom = sf2.stem

@@ -67,6 +67,11 @@ INSTRUMENTS_MAGHREBINS = {
     "derbake": ("ArabTurk", 20, 118),  # 020-118 Derbake
 }
 
+# Cordes orchestrales par PROGRAMME GM -> MuseScore_General banque 0.
+# Presets reels verifies (inst 1): 000-040 Violin 041 Viola 042 Cello 043 Contrabass.
+# MuseScore General plus realiste que FluidR3 a volume egal (test A/B normalise).
+INSTRUMENTS_CORDES = {40: ("MuseScore_General", 0, 40), 41: ("MuseScore_General", 0, 41), 42: ("MuseScore_General", 0, 42), 43: ("MuseScore_General", 0, 43)}
+
 
 @dataclass
 class Piste:
@@ -116,6 +121,11 @@ def split(partition: Partition) -> List[Piste]:
         if cle in INSTRUMENTS_MAGHREBINS:
             sf_voice, bank_voice, prog_voice = INSTRUMENTS_MAGHREBINS[cle]
             inst_copy.program = prog_voice  # _write_mono_midi lit inst.program
+        # Cordes orchestrales: voix non-maghrebine dont le programme GM (40/41/42/43)
+        # est mappe -> MuseScore_General banque 0 (timbre plus realiste que FluidR3).
+        if sf_voice is None and prog_voice in INSTRUMENTS_CORDES:
+            sf_voice, bank_voice, prog_voice = INSTRUMENTS_CORDES[prog_voice]
+            inst_copy.program = prog_voice
             inst_copy.is_drum = drum_voice  # quitte le canal drum -> CC0=20 agit
         pistes.append(
             Piste(
