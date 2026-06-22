@@ -53,6 +53,74 @@ AMPLEUR_AMPLE_MESURES = 16   # fourchette 12-16
 AMPLEUR_INTIME_MESURES = 6   # fourchette 6-8
 AMPLEUR_DEFAUT_MESURES = 8
 
+# ── DURÉE CIBLE -> nombre de mesures (« 3 min », « 90 s », « deux minutes »).
+# Une durée NOMMÉE dans l'intention PRIME sur l'ampleur (cf. bloc nb_mesures). On
+# EXIGE un nombre devant l'unité et on ancre min/minute/sec/seconde sur des
+# frontières de mot pour ne JAMAIS confondre avec « mineur », « diminué », « son ».
+# La durée est une CIBLE musicale : le rendu ajoute ~1-2 s de traîne de reverb,
+# qu'on n'efface pas (honnêteté). Bornes de sécurité : 10..600 s (hors bornes -> None).
+DUREE_MIN_S = 10
+DUREE_MAX_S = 600
+# Nombres écrits en toutes lettres (une..dix) ; « une » avant « un » (préfixe).
+_NOMBRES_FR = {
+    "une": 1, "un": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5,
+    "six": 6, "sept": 7, "huit": 8, "neuf": 9, "dix": 10,
+}
+# Jetons d'unité de durée (lettres seules ; les chiffres ne sont pas tokenisés) :
+# servent à marquer ces mots « reconnus » (jamais listés « ignorés ») quand une
+# durée est détectée.
+_UNITES_DUREE = {
+    "min", "mins", "minute", "minutes", "s", "sec", "secs", "seconde", "secondes",
+}
+_NOMBRE = r"(\d+|" + "|".join(_NOMBRES_FR) + r")"
+# « 3 min », « 3min », « 3 minutes », « 2 min 30 », « 2min30 » : minutes + secondes
+# d'appoint optionnelles. Le lookahead (?![a-zà-ÿ]) interdit « mineur »/« minimal »
+# (lettre après « min ») tout en autorisant « min30 » (chiffre après « min »).
+_DUREE_MIN_RE = re.compile(
+    rf"\b{_NOMBRE}\s*min(?:ute)?s?(?![a-zà-ÿ])(?:\s*(\d{{1,2}}))?"
+)
+# « 90 s », « 90 sec », « 90 secondes » : secondes seules. Même garde-fou de mot.
+_DUREE_SEC_RE = re.compile(rf"\b{_NOMBRE}\s*s(?:ec(?:onde)?s?)?(?![a-zà-ÿ])")
+
+
+def _nombre_fr(jeton: str) -> Optional[int]:
+    """Convertit un jeton numérique (chiffres OU mot FR une..dix) en entier, ou None."""
+    if jeton.isdigit():
+        return int(jeton)
+    return _NOMBRES_FR.get(jeton)
+
+
+def extraire_duree_cible(texte: str) -> Optional[int]:
+    """Durée cible en SECONDES extraite d'une intention, ou None si absente/hors bornes.
+
+    Gère « 3 min », « 3min », « 3 minutes », « 2 min 30 », « 2min30 », « 90 sec »,
+    « 90 secondes », « 90s », et les nombres écrits FR « une minute », « deux minutes ».
+    EXIGE un nombre devant l'unité et ancre l'unité sur une frontière de mot : ne
+    matche JAMAIS « mineur », « diminué », « son ». Clamp de sécurité 10..600 s ; toute
+    durée hors bornes (ou illisible) -> None (jamais de valeur fabriquée).
+    """
+    bas = (texte or "").lower()
+    total: Optional[int] = None
+    m = _DUREE_MIN_RE.search(bas)
+    if m:
+        minutes = _nombre_fr(m.group(1))
+        if minutes is not None:
+            total = minutes * 60
+            if m.group(2):  # « 2 min 30 » -> secondes d'appoint
+                total += int(m.group(2))
+    if total is None:
+        s = _DUREE_SEC_RE.search(bas)
+        if s:
+            secondes = _nombre_fr(s.group(1))
+            if secondes is not None:
+                total = secondes
+    if total is None:
+        return None
+    if total < DUREE_MIN_S or total > DUREE_MAX_S:
+        return None
+    return total
+
+
 # HUMEURS -> effets (mode + extras). Table LISIBLE et MODIFIABLE : ajouter un mot,
 # c'est ajouter une ligne. Les humeurs « historiques » ne portent QUE le mode (le
 # comportement d'origine est strictement préservé) ; les nouvelles portent des
@@ -570,6 +638,27 @@ def traduire(intention_texte: str) -> Dict:
     if nb_mesures is None:
         nb_mesures = AMPLEUR_DEFAUT_MESURES
         justifications.append(("(défaut)", f"aucune ampleur nommée -> {AMPLEUR_DEFAUT_MESURES} mesures"))
+
+    # 9bis) DURÉE CIBLE explicite (« 3 min ») : PRIME sur l'ampleur. On convertit la
+    # durée en mesures via le tempo (déjà fixé en 7) et la signature. On ne touche QUE
+    # nb_mesures : tempo et signature gardent leur source expressive. _detecter_signature
+    # est PURE -> appel anticipé sûr (la détection « officielle » + justif reste en 12ter).
+    duree_cible = extraire_duree_cible(texte)
+    if duree_cible is not None:
+        sig_pour_duree, _ = _detecter_signature(bas, toks)
+        spb = 60.0 / tempo                                  # secondes par noire
+        beats = compositeur._beats_mesure(sig_pour_duree)   # noires par mesure
+        nb_mesures = max(2, round(duree_cible / (beats * spb)))
+        # Les mots de durée (unités + nombre écrit) sont RECONNUS, jamais « ignorés ».
+        for t in toks:
+            if t in _UNITES_DUREE or t in _NOMBRES_FR:
+                reconnus.add(t)
+        justifications.append((
+            "(durée)",
+            f"durée demandée {duree_cible}s -> {nb_mesures} mesures "
+            f"à {tempo:g} BPM en {compositeur.signature_label(sig_pour_duree)} "
+            f"(prime sur l'ampleur ; +1-2 s de traîne de reverb au rendu)",
+        ))
 
     # 10) Justifications des FORMES (effet réel sur la grille, ou transmis au chef).
     if vagues:
